@@ -97,3 +97,142 @@ def test_read_regular_bytes_refuses_symlink(tmp_path):
 
     with pytest.raises(OSError):
         safe_io.read_regular_bytes(link)
+
+
+def test_write_private_bytes_syncs_file_and_directory(monkeypatch, tmp_path):
+    import os
+    import stat
+
+    from erislite.security import safe_io
+
+    target = tmp_path / "test.json"
+    original_fsync = os.fsync
+    synced = []
+
+    def tracked_fsync(fd):
+        synced.append(os.fstat(fd).st_mode)
+        return original_fsync(fd)
+
+    monkeypatch.setattr(safe_io.os, "fsync", tracked_fsync)
+
+    result = safe_io.write_private_bytes(target, b"test content")
+
+    assert result == target
+    assert target.read_bytes() == b"test content"
+    assert len(synced) == 2
+    assert stat.S_ISREG(synced[0])
+    assert stat.S_ISDIR(synced[1])
+
+
+def test_write_private_bytes_reports_uncertain_publication(monkeypatch, tmp_path):
+    import errno
+    import os
+    import stat
+
+    import pytest
+
+    from erislite.security import safe_io
+
+    target = tmp_path / "test.json"
+    target.write_bytes(b"original content")
+
+    original_fsync = os.fsync
+
+    def failing_fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "Directory synchronization failed")
+
+        return original_fsync(fd)
+
+    monkeypatch.setattr(safe_io.os, "fsync", failing_fsync)
+
+    with pytest.raises(safe_io.PublicationUncertainError):
+        safe_io.write_private_bytes(target, b"updated content")
+
+    assert target.read_bytes() == b"updated content"
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_write_private_bytes_preserves_original_on_sync_failure(monkeypatch, tmp_path):
+    import errno
+    import os
+    import stat
+
+    import pytest
+
+    from erislite.security import safe_io
+
+    target = tmp_path / "test.json"
+    target.write_bytes(b"original content")
+
+    original_fsync = os.fsync
+
+    def failing_fsync(fd):
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "File synchronization failed")
+
+        return original_fsync(fd)
+
+    monkeypatch.setattr(safe_io.os, "fsync", failing_fsync)
+
+    with pytest.raises(OSError) as exc:
+        safe_io.write_private_bytes(target, b"updated content")
+
+    assert not isinstance(exc.value, safe_io.PublicationUncertainError)
+    assert target.read_bytes() == b"original content"
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_new_directory_hierarchy_is_synchronized(monkeypatch, tmp_path):
+    import os
+    import stat
+
+    from erislite.security import safe_io
+
+    target = tmp_path / "logs" / "response" / "audit.json"
+    original_fsync = os.fsync
+    synced = []
+
+    def tracked_fsync(fd):
+        synced.append(os.fstat(fd).st_mode)
+        return original_fsync(fd)
+
+    monkeypatch.setattr(safe_io.os, "fsync", tracked_fsync)
+
+    safe_io.write_private_bytes(target, b"audit record")
+
+    assert target.read_bytes() == b"audit record"
+    assert len(synced) == 4
+    assert stat.S_ISDIR(synced[0])
+    assert stat.S_ISDIR(synced[1])
+    assert stat.S_ISREG(synced[2])
+    assert stat.S_ISDIR(synced[3])
+
+
+def test_directory_sync_failure_aborts_file_write(monkeypatch, tmp_path):
+    import errno
+    import os
+    import stat
+
+    import pytest
+
+    from erislite.security import safe_io
+
+    directory = tmp_path / "new-directory"
+    target = directory / "audit.json"
+    original_fsync = os.fsync
+
+    def failing_fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "Directory synchronization failed")
+
+        return original_fsync(fd)
+
+    monkeypatch.setattr(safe_io.os, "fsync", failing_fsync)
+
+    with pytest.raises(safe_io.PublicationUncertainError):
+        safe_io.write_private_bytes(target, b"audit record")
+
+    assert directory.is_dir()
+    assert not target.exists()
+    assert not list(directory.iterdir())

@@ -48,6 +48,10 @@ class UnsafePathError(OSError):
     """Raised when a path cannot be written without following an untrusted link."""
 
 
+class PublicationUncertainError(OSError):
+    """File published, but directory durability could not be confirmed."""
+
+
 def _trusted_owner(uid: int) -> bool:
     return uid in (0, os.geteuid())
 
@@ -82,10 +86,23 @@ def open_private_dir(path: PathLike, create: bool = True) -> int:
             except FileNotFoundError:
                 if not create:
                     raise
+
                 try:
                     os.mkdir(name, DIRECTORY_MODE, dir_fd=fd)
                 except FileExistsError:
+                    # Another process may have created the directory.
                     pass
+
+                # Synchronize the parent directory containing the
+                # newly created directory entry.
+                try:
+                    os.fsync(fd)
+                except OSError as exc:
+                    raise PublicationUncertainError(
+                        f"Directory entry {name!r} may exist in {path}, "
+                        f"but parent directory synchronization failed: {exc}"
+                    ) from exc
+
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
 
             if stat.S_ISLNK(info.st_mode):
@@ -133,11 +150,15 @@ def write_private_bytes(
 
     The file is created 0600 and only given its final mode and owner after
     the data is written, before it is renamed into place.
+
+    Raises PublicationUncertainError if the file is published but
+    directory synchronization fails.
     """
 
     path = Path(path)
     dir_fd = open_private_dir(path.parent, create=create_dirs)
     temp_name = f".{path.name}.{secrets.token_hex(6)}.tmp"
+    published = False
 
     try:
         fd = os.open(
@@ -158,13 +179,33 @@ def write_private_bytes(
                 os.fchmod(file.fileno(), mode)
                 os.fsync(file.fileno())
 
-            os.replace(temp_name, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-        except BaseException:
+            os.replace(
+                temp_name,
+                path.name,
+                src_dir_fd=dir_fd,
+                dst_dir_fd=dir_fd,
+            )
+
+            published = True
+
+            # Synchronize the published directory entry.
             try:
-                os.unlink(temp_name, dir_fd=dir_fd)
-            except OSError:
-                pass
+                os.fsync(dir_fd)
+            except OSError as exc:
+                raise PublicationUncertainError(
+                    f"File published at {path}, but directory synchronization failed: {exc}"
+                ) from exc
+
+        except BaseException:
+            # Only remove the temporary file if publication
+            # has not already occurred.
+            if not published:
+                try:
+                    os.unlink(temp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
             raise
+
     finally:
         os.close(dir_fd)
 
