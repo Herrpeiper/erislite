@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import secrets
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -68,5 +69,8 @@ def now() -> str:
 
 
 def log_path() -> Path:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return LOG_DIR / f"rapid_response_{timestamp}.json"
+    """Generate a collision-resistant path for a response audit log."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    identifier = secrets.token_hex(16)
+
+    return LOG_DIR / f"rapid_response_{timestamp}_{identifier}.json"
