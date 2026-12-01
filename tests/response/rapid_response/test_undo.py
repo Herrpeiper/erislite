@@ -484,3 +484,263 @@ def test_restore_file_reports_post_publication_sync_failure(monkeypatch, tmp_pat
     assert "unconfirmed" in detail.lower()
 
     assert list(cron_dir.iterdir()) == [destination]
+
+
+def test_execute_undo_reports_uncertain_command_outcome(monkeypatch):
+    from erislite.response.rapid_response import undo
+    from erislite.response.rapid_response.utils import CommandOutcomeUncertain
+
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        raise CommandOutcomeUncertain("Simulated undo timeout")
+
+    monkeypatch.setattr(undo, "run_cmd", run)
+
+    entry = {
+        "type": "lock_user",
+        "data": {"username": "testuser"},
+        "undo": ["usermod", "-U", "testuser"],
+        "status": "succeeded",
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is False
+    assert "Undo outcome uncertain" in detail
+    assert "Inspect system state before retrying" in detail
+    assert commands == [["usermod", "-U", "testuser"]]
+
+
+def test_execute_undo_preserves_normal_command_failure(monkeypatch):
+    from erislite.response.rapid_response import undo
+
+    monkeypatch.setattr(
+        undo,
+        "run_cmd",
+        lambda command: (1, "", "Simulated command failure"),
+    )
+
+    entry = {
+        "type": "lock_user",
+        "data": {"username": "testuser"},
+        "undo": ["usermod", "-U", "testuser"],
+        "status": "succeeded",
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is False
+    assert detail == "Simulated command failure"
+
+
+def test_execute_undo_preserves_successful_command_behavior(monkeypatch):
+    from erislite.response.rapid_response import undo
+
+    monkeypatch.setattr(
+        undo,
+        "run_cmd",
+        lambda command: (0, "", ""),
+    )
+
+    entry = {
+        "type": "lock_user",
+        "data": {"username": "testuser"},
+        "undo": ["usermod", "-U", "testuser"],
+        "status": "succeeded",
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is True
+    assert detail == "usermod -U testuser"
+
+
+def test_undo_eligibility_by_action_status():
+    from erislite.response.rapid_response import undo
+
+    for status in ("succeeded", "partial"):
+        assert undo._is_undo_eligible({"status": status, "undo": ["example"]})
+
+    for status in (
+        "pending",
+        "failed",
+        "uncertain",
+        "unexpected",
+        None,
+    ):
+        assert not undo._is_undo_eligible({"status": status, "undo": ["example"]})
+
+
+def test_undo_eligibility_preserves_legacy_records():
+    from erislite.response.rapid_response import undo
+
+    assert undo._is_undo_eligible({"undo": ["example"]})
+
+
+def test_undo_eligibility_requires_recovery_metadata():
+    from erislite.response.rapid_response import undo
+
+    assert not undo._is_undo_eligible({"status": "succeeded", "undo": None})
+
+
+def test_execute_undo_refuses_uncertain_action(monkeypatch):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    run = Mock()
+    monkeypatch.setattr(undo, "run_cmd", run)
+
+    entry = {
+        "type": "lock_user",
+        "data": {"username": "testuser"},
+        "undo": ["usermod", "-U", "testuser"],
+        "status": "uncertain",
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is False
+    assert "not eligible" in detail
+    run.assert_not_called()
+
+
+def test_execute_undo_refuses_uncertain_file_restore(monkeypatch):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    restore = Mock()
+    monkeypatch.setattr(undo, "_restore_file", restore)
+
+    entry = {
+        "type": "remove_cron",
+        "status": "uncertain",
+        "undo": {
+            "type": "restore_file",
+            "source": "example-backup",
+            "destination": "example-destination",
+        },
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is False
+    assert "not eligible" in detail
+    restore.assert_not_called()
+
+
+def test_run_undo_excludes_uncertain_actions(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    path = tmp_path / "response.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                "actions": [
+                    {
+                        "type": "lock_user",
+                        "status": "uncertain",
+                        "undo": ["usermod", "-U", "testuser"],
+                    }
+                ]
+            }
+        )
+    )
+    path.chmod(0o600)
+
+    monkeypatch.setattr(undo, "clear_screen", lambda: None)
+    monkeypatch.setattr(undo, "pause_return", lambda: None)
+
+    execute = Mock()
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+
+    execute.assert_not_called()
+
+
+def test_run_undo_halts_after_failed_operation(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    path = tmp_path / "response.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                "actions": [
+                    {
+                        "type": "lock_user",
+                        "status": "succeeded",
+                        "undo": ["usermod", "-U", "firstuser"],
+                    },
+                    {
+                        "type": "lock_user",
+                        "status": "succeeded",
+                        "undo": ["usermod", "-U", "seconduser"],
+                    },
+                ]
+            }
+        )
+    )
+    path.chmod(0o600)
+
+    monkeypatch.setattr(undo, "clear_screen", lambda: None)
+    monkeypatch.setattr(undo, "pause_return", lambda: None)
+    monkeypatch.setattr(undo.Confirm, "ask", lambda *args, **kwargs: True)
+
+    execute = Mock(return_value=(False, "Simulated undo failure"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+
+    assert execute.call_count == 1
+
+
+def test_run_undo_continues_after_success(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    path = tmp_path / "response.json"
+
+    path.write_text(
+        json.dumps(
+            {
+                "actions": [
+                    {
+                        "type": "lock_user",
+                        "status": "succeeded",
+                        "undo": ["usermod", "-U", "firstuser"],
+                    },
+                    {
+                        "type": "lock_user",
+                        "status": "succeeded",
+                        "undo": ["usermod", "-U", "seconduser"],
+                    },
+                ]
+            }
+        )
+    )
+    path.chmod(0o600)
+
+    monkeypatch.setattr(undo, "clear_screen", lambda: None)
+    monkeypatch.setattr(undo, "pause_return", lambda: None)
+    monkeypatch.setattr(undo.Confirm, "ask", lambda *args, **kwargs: True)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+
+    assert execute.call_count == 2

@@ -607,6 +607,8 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         )
         return True
 
+    entry["status"] = "partial"
+
     entry["result"] = (
         f"Password authentication locked for {username}; sessions not terminated: {detail}"
     )
@@ -709,6 +711,12 @@ _HANDLERS = {
 
 
 def execute_action(action: Dict[str, Any], log: List[Dict]) -> bool:
+    """Execute a response action and preserve confirmed recovery metadata.
+
+    The Boolean return value is retained for compatibility with existing
+    callers. Structured execution status is recorded in the audit entry.
+    """
+
     handler = _HANDLERS.get(action["type"])
 
     if handler is None:
@@ -719,19 +727,33 @@ def execute_action(action: Dict[str, Any], log: List[Dict]) -> bool:
         "type": action["type"],
         "data": action["data"],
         "result": None,
-        "undo": action["undo"],
+        "undo": None,
+        "status": "pending",
     }
 
     try:
         succeeded = handler(action["data"], entry)
-    except Exception as exc:
-        entry["result"] = f"Failed: {type(exc).__name__}: {exc}"
-        console.print(f"[red]{action['type']} failed: {exc}[/]")
-        succeeded = False
 
-    # An action that did not apply has nothing to undo.
-    if not succeeded:
-        entry["undo"] = None
+    except Exception as exc:
+        entry["status"] = "uncertain"
+        entry["result"] = f"Execution outcome uncertain: {type(exc).__name__}: {exc}"
+
+        console.print(
+            "[red]Action execution raised an exception. "
+            "Verify system state before attempting recovery.[/]"
+        )
+
+        log.append(entry)
+        return False
+
+    # Preserve explicit outcome classifications assigned by handlers.
+    if entry["status"] == "pending":
+        if succeeded:
+            entry["status"] = "succeeded"
+        elif entry["undo"] is not None:
+            entry["status"] = "partial"
+        else:
+            entry["status"] = "failed"
 
     log.append(entry)
     return succeeded

@@ -504,6 +504,8 @@ def test_lock_user_logs_partial_containment(monkeypatch):
 
     assert result is True
     assert len(log) == 1
+    assert log[0]["status"] == "partial"
+    assert log[0]["undo"] == ["usermod", "-U", "suspicioususer"]
     assert "Password authentication locked for suspicioususer" in log[0]["result"]
     assert "sessions not terminated" in log[0]["result"]
 
@@ -1186,6 +1188,8 @@ def test_lock_user_success_records_undo(monkeypatch):
     )
 
     assert result is True
+    assert len(log) == 1
+    assert log[0]["status"] == "succeeded"
     assert commands == [["usermod", "-L", "testuser"]]
     assert log[0]["undo"] == [
         "usermod",
@@ -1630,3 +1634,302 @@ def test_remove_cron_manifest_failure_preserves_source(monkeypatch, tmp_path):
     assert job.read_text() == "* * * * * root /usr/bin/true\n"
     assert log[0]["undo"] is None
     assert "simulated manifest failure" in log[0]["result"]
+
+
+def test_execute_action_does_not_inherit_proposed_undo(monkeypatch):
+    from erislite.response.rapid_response import actions
+
+    def handler(data, entry):
+        assert entry["undo"] is None
+        entry["result"] = "Action refused"
+        return False
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": ["proposed", "undo"],
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["undo"] is None
+    assert log[0]["status"] == "failed"
+
+
+def test_execute_action_preserves_confirmed_undo(monkeypatch):
+    from erislite.response.rapid_response import actions
+
+    recovery = ["confirmed", "undo"]
+
+    def handler(data, entry):
+        entry["undo"] = recovery
+        entry["result"] = "Action completed"
+        return True
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is True
+    assert log[0]["undo"] == recovery
+    assert log[0]["status"] == "succeeded"
+
+
+def test_execute_action_preserves_undo_on_partial_failure(monkeypatch):
+    from erislite.response.rapid_response import actions
+
+    recovery = ["confirmed", "undo"]
+
+    def handler(data, entry):
+        entry["undo"] = recovery
+        entry["result"] = "Action partially completed"
+        return False
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["undo"] == recovery
+    assert log[0]["status"] == "partial"
+
+
+def test_execute_action_preserves_undo_after_exception(monkeypatch):
+    from erislite.response.rapid_response import actions
+
+    recovery = ["confirmed", "undo"]
+
+    def handler(data, entry):
+        entry["undo"] = recovery
+        raise RuntimeError("Simulated post-modification failure")
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["undo"] == recovery
+    assert log[0]["status"] == "uncertain"
+    assert "RuntimeError" in log[0]["result"]
+
+
+def test_execute_action_exception_without_confirmed_undo(monkeypatch):
+    from erislite.response.rapid_response import actions
+
+    def handler(data, entry):
+        raise RuntimeError("Simulated execution failure")
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": ["proposed", "undo"],
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["undo"] is None
+    assert log[0]["status"] == "uncertain"
+
+
+def test_execute_action_preserves_explicit_uncertain_status(monkeypatch):
+    recovery = ["confirmed", "undo"]
+
+    def handler(data, entry):
+        entry["undo"] = recovery
+        entry["status"] = "uncertain"
+        entry["result"] = "System state requires verification"
+        return False
+
+    monkeypatch.setitem(actions._HANDLERS, "test_action", handler)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "test_action",
+            "data": {},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert len(log) == 1
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] == recovery
+
+
+def test_block_ip_setup_timeout_aborts_containment(monkeypatch):
+    from erislite.response.rapid_response.utils import CommandOutcomeUncertain
+
+    commands = []
+
+    monkeypatch.setattr(actions, "operator_source_ips", lambda: {"192.0.2.10"})
+    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
+    monkeypatch.setattr(
+        actions,
+        "build_ip_block_commands",
+        lambda ip, backend: {
+            "setup": [["test", "setup"]],
+            "apply": ["test", "apply"],
+            "undo": ["test", "undo"],
+        },
+    )
+
+    def run(command):
+        commands.append(command)
+        raise CommandOutcomeUncertain("Simulated setup timeout")
+
+    monkeypatch.setattr(actions, "run_cmd", run)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "block_ip",
+            "data": {"remote_ip": "198.51.100.20"},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert commands == [["test", "setup"]]
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] is None
+
+
+def test_block_ip_apply_timeout_does_not_execute_fallback(monkeypatch):
+    from erislite.response.rapid_response.utils import CommandOutcomeUncertain
+
+    commands = []
+
+    monkeypatch.setattr(actions, "operator_source_ips", lambda: {"192.0.2.10"})
+    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "ufw")
+    monkeypatch.setattr(
+        actions,
+        "build_ip_block_commands",
+        lambda ip, backend: {
+            "apply": ["test", "apply"],
+            "fallback": ["test", "fallback"],
+            "undo": ["test", "undo"],
+        },
+    )
+
+    def run(command):
+        commands.append(command)
+        raise CommandOutcomeUncertain("Simulated apply timeout")
+
+    monkeypatch.setattr(actions, "run_cmd", run)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "block_ip",
+            "data": {"remote_ip": "198.51.100.20"},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert commands == [["test", "apply"]]
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] is None
+
+
+def test_lock_user_timeout_has_no_confirmed_undo(monkeypatch):
+    from erislite.response.rapid_response.utils import CommandOutcomeUncertain
+
+    monkeypatch.setattr(actions, "_validate_lock_target", lambda username: (True, ""))
+    monkeypatch.setattr(actions, "_password_lock_state", lambda username: ("unlocked", ""))
+    monkeypatch.setattr(actions, "have", lambda command: True)
+
+    def run(command):
+        raise CommandOutcomeUncertain("Simulated account lock timeout")
+
+    monkeypatch.setattr(actions, "run_cmd", run)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "lock_user",
+            "data": {"username": "testuser"},
+            "undo": ["usermod", "-U", "testuser"],
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] is None
+
+
+def test_session_termination_timeout_preserves_confirmed_undo(monkeypatch):
+    from erislite.response.rapid_response.utils import CommandOutcomeUncertain
+
+    monkeypatch.setattr(actions, "_validate_lock_target", lambda username: (True, ""))
+    monkeypatch.setattr(actions, "_password_lock_state", lambda username: ("unlocked", ""))
+    monkeypatch.setattr(actions, "have", lambda command: True)
+    monkeypatch.setattr(actions, "run_cmd", lambda command: (0, "", ""))
+
+    def terminate(username):
+        raise CommandOutcomeUncertain("Simulated session termination timeout")
+
+    monkeypatch.setattr(actions, "_terminate_user_sessions", terminate)
+
+    log = []
+
+    result = actions.execute_action(
+        {
+            "type": "lock_user",
+            "data": {"username": "testuser"},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] == ["usermod", "-U", "testuser"]

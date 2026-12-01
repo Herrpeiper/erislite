@@ -29,6 +29,10 @@ LOG_DIR = REPO_ROOT / "data" / "logs" / "rapid_response"
 QUARANTINE_DIR = REPO_ROOT / "data" / "quarantine" / "rapid_response"
 
 
+class CommandOutcomeUncertain(RuntimeError):
+    """Command execution ended without a confirmed system outcome."""
+
+
 def have(cmd: str) -> bool:
     try:
         resolve_command(cmd)
@@ -39,6 +43,8 @@ def have(cmd: str) -> bool:
 
 
 def run_cmd(args: List[str], timeout: int = 10) -> Tuple[int, str, str]:
+    """Execute a command while distinguishing uncertain execution outcomes."""
+
     if not args:
         return 1, "", "No command provided"
 
@@ -54,14 +60,18 @@ def run_cmd(args: List[str], timeout: int = 10) -> Tuple[int, str, str]:
             result.stderr.strip(),
         )
 
-    except CommandResolutionError as e:
-        return 1, "", str(e)
+    except CommandResolutionError as exc:
+        return 1, "", str(exc)
 
-    except subprocess.TimeoutExpired:
-        return 1, "", f"Command timed out after {timeout}s"
+    except subprocess.TimeoutExpired as exc:
+        raise CommandOutcomeUncertain(
+            f"{args[0]} timed out after {timeout}s; system state requires verification"
+        ) from exc
 
-    except Exception as e:
-        return 1, "", str(e)
+    except Exception as exc:
+        raise CommandOutcomeUncertain(
+            f"{args[0]} execution outcome uncertain: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
 def now() -> str:

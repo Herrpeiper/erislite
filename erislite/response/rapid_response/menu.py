@@ -168,17 +168,44 @@ def _select_actions(actions: Sequence[Dict]) -> List[Dict]:
         console.print(f"[red]Invalid selection. Use numbers from 1 to {len(actions)}.[/]")
 
 
+def _summarize_actions(actions_log, total):
+    """Summarize structured action outcomes."""
+
+    summary = {
+        "success": 0,
+        "failed": 0,
+        "partial": 0,
+        "uncertain": 0,
+        "pending": 0,
+        "not_executed": 0,
+        "total": total,
+    }
+
+    status_map = {
+        "succeeded": "success",
+        "failed": "failed",
+        "partial": "partial",
+        "uncertain": "uncertain",
+        "pending": "pending",
+    }
+
+    for entry in actions_log:
+        status = entry.get("status", "uncertain")
+        category = status_map.get(status, "uncertain")
+        summary[category] += 1
+
+    summary["not_executed"] = max(0, total - len(actions_log))
+
+    return summary
+
+
 def _write_response_log(path, actions_log, success, failed, total) -> None:
     write_private_json(
         path,
         {
             "timestamp": now(),
             "mode": "live",
-            "summary": {
-                "success": success,
-                "failed": failed,
-                "total": total,
-            },
+            "summary": _summarize_actions(actions_log, total),
             "actions": actions_log,
         },
     )
@@ -323,6 +350,7 @@ def run_rapid_response(dry_run: bool = False) -> None:
     failed = 0
     path = log_path()
     audit_failed = False
+    uncertain_halt = False
 
     # Establish a persistent audit record before containment.
     try:
@@ -358,21 +386,73 @@ def run_rapid_response(dry_run: bool = False) -> None:
 
         action_log.pop()
 
-        if execute_action(action, action_log):
+        previous_count = len(action_log)
+        execute_action(action, action_log)
+
+        # Every attempted action must produce an audit entry.
+        if len(action_log) == previous_count:
+            pending["status"] = "uncertain"
+            pending["result"] = (
+                "Action execution returned without an outcome record. Verify system state."
+            )
+            action_log.append(pending)
+
+        entry = action_log[-1]
+
+        status = entry.get("status")
+
+        if status not in {
+            "succeeded",
+            "failed",
+            "partial",
+            "uncertain",
+        }:
+            status = "uncertain"
+            entry["status"] = status
+
+        if status == "succeeded":
             success += 1
-        else:
+        elif status == "failed":
             failed += 1
 
         try:
-            _write_response_log(path, action_log, success, failed, len(selected))
+            _write_response_log(
+                path,
+                action_log,
+                success,
+                failed,
+                len(selected),
+            )
         except OSError as exc:
             audit_failed = True
             console.print(f"[bold red]Audit logging failed: {exc}[/]")
             console.print("[bold red]Halting remaining containment actions.[/]")
             break
 
+        if status == "uncertain":
+            uncertain_halt = True
+            console.print("[bold red]Containment halted: action outcome uncertain.[/]")
+            console.print("[yellow]Verify system state before continuing.[/]")
+            break
+
+    summary = _summarize_actions(action_log, len(selected))
+
     console.print()
-    console.print(f"[bold]Complete.[/] [green]{success} succeeded[/], [red]{failed} failed[/].")
+
+    if audit_failed or uncertain_halt:
+        console.print("[bold yellow]Containment halted.[/]")
+    else:
+        console.print("[bold]Execution complete.[/]")
+
+    console.print(
+        f"[green]{summary['success']} succeeded[/], "
+        f"[red]{summary['failed']} failed[/], "
+        f"[yellow]{summary['partial']} partial[/], "
+        f"[bold red]{summary['uncertain']} uncertain[/]."
+    )
+
+    if summary["not_executed"]:
+        console.print(f"[yellow]{summary['not_executed']} selected action(s) not executed.[/]")
 
     if audit_failed:
         console.print("[bold red]WARNING: Audit record may be incomplete.[/]")
@@ -382,7 +462,10 @@ def run_rapid_response(dry_run: bool = False) -> None:
     else:
         console.print(f"[dim]Log saved:[/] [white]{path}[/]")
 
-    if any(action.get("undo") for action in action_log):
+    if any(
+        action.get("undo") and action.get("status") in {"succeeded", "partial"}
+        for action in action_log
+    ):
         console.print(
             "\n[dim]Reversible actions may be restored from Rapid Response → Undo Previous Run.[/]"
         )

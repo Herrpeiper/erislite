@@ -23,7 +23,11 @@ from rich.table import Table
 from erislite.network.firewall import build_ip_block_commands
 from erislite.response.rapid_response import utils
 from erislite.response.rapid_response.triage import CRON_DIRS
-from erislite.response.rapid_response.utils import LOG_DIR, run_cmd
+from erislite.response.rapid_response.utils import (
+    LOG_DIR,
+    CommandOutcomeUncertain,
+    run_cmd,
+)
 from erislite.security.safe_io import (
     open_private_dir,
     read_regular_bytes,
@@ -281,7 +285,27 @@ def _restore_file(entry: dict, undo: dict) -> tuple[bool, str]:
     return True, f"Restored {destination} (mode {mode:o}, world-write removed)"
 
 
+def _is_undo_eligible(entry: dict) -> bool:
+    """Determine whether an action is eligible for undo."""
+
+    if not entry.get("undo"):
+        return False
+
+    # Preserve compatibility with historical response logs.
+    if "status" not in entry:
+        return True
+
+    return entry["status"] in ("succeeded", "partial")
+
+
 def _execute_undo(entry: dict) -> tuple[bool, str]:
+    if not _is_undo_eligible(entry):
+        return (
+            False,
+            "Action is not eligible for automatic undo. "
+            "Verify system state before attempting recovery.",
+        )
+
     undo = entry.get("undo")
 
     if isinstance(undo, dict):
@@ -303,7 +327,13 @@ def _execute_undo(entry: dict) -> tuple[bool, str]:
     if not _validate_command_undo(entry, args):
         return False, "Undo command failed validation"
 
-    rc, _, err = run_cmd(args)
+    try:
+        rc, _, err = run_cmd(args)
+    except CommandOutcomeUncertain as exc:
+        return (
+            False,
+            f"Undo outcome uncertain: {exc}. Inspect system state before retrying.",
+        )
 
     if rc != 0:
         return False, err or "Undo command failed"
@@ -353,7 +383,16 @@ def run_undo(log_file: Path) -> None:
         pause_return()
         return
 
-    undoable = [entry for entry in entries if entry.get("undo")]
+    undoable = [entry for entry in entries if _is_undo_eligible(entry)]
+
+    restricted = [entry for entry in entries if entry.get("undo") and not _is_undo_eligible(entry)]
+
+    if restricted:
+        console.print(
+            f"[yellow]{len(restricted)} recovery operation(s) "
+            "require manual verification and are excluded "
+            "from automatic undo.[/]"
+        )
 
     if not undoable:
         console.print("[yellow]No undoable actions found in this log.[/]")
@@ -379,6 +418,9 @@ def run_undo(log_file: Path) -> None:
             console.print(f"[green]Undone:[/] {_format_undo(entry['undo'])}")
         else:
             console.print(f"[red]Failed:[/] {_format_undo(entry['undo'])} — {detail}")
+            console.print("[bold red]Remaining undo operations halted.[/]")
+            console.print("[yellow]Inspect system state before continuing.[/]")
+            break
 
     pause_return()
 

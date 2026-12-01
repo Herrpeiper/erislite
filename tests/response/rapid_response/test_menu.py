@@ -84,7 +84,17 @@ def test_initial_audit_failure_aborts(monkeypatch, tmp_path):
 def test_audit_failure_stops_remaining_actions(monkeypatch, tmp_path):
     _prepare_live_response(monkeypatch, tmp_path)
 
-    execute = Mock(side_effect=lambda action, log: log.append({"type": action["type"]}) or True)
+    execute = Mock(
+        side_effect=lambda action, log: (
+            log.append(
+                {
+                    "type": action["type"],
+                    "status": "succeeded",
+                }
+            )
+            or True
+        )
+    )
     monkeypatch.setattr(menu, "execute_action", execute)
 
     writes = Mock(side_effect=[None, None, OSError("disk full")])
@@ -99,7 +109,17 @@ def test_audit_failure_stops_remaining_actions(monkeypatch, tmp_path):
 def test_successful_audit_processes_all_actions(monkeypatch, tmp_path):
     _prepare_live_response(monkeypatch, tmp_path)
 
-    execute = Mock(side_effect=lambda action, log: log.append({"type": action["type"]}) or True)
+    execute = Mock(
+        side_effect=lambda action, log: (
+            log.append(
+                {
+                    "type": action["type"],
+                    "status": "succeeded",
+                }
+            )
+            or True
+        )
+    )
     monkeypatch.setattr(menu, "execute_action", execute)
 
     writes = Mock()
@@ -138,6 +158,7 @@ def test_failed_completion_write_preserves_pending_record(monkeypatch, tmp_path)
                     "type": action["type"],
                     "result": "Applied",
                     "undo": ["example-undo"],
+                    "status": "succeeded",
                 }
             )
             or True
@@ -165,3 +186,117 @@ def test_failed_completion_write_preserves_pending_record(monkeypatch, tmp_path)
     assert pending["status"] == "pending"
     assert pending["undo"] is None
     assert pending["type"] == "test"
+
+
+def test_summarize_actions_classifies_outcomes():
+    entries = [
+        {"status": "succeeded"},
+        {"status": "failed"},
+        {"status": "partial"},
+        {"status": "uncertain"},
+        {"status": "pending"},
+    ]
+
+    assert menu._summarize_actions(entries, 7) == {
+        "success": 1,
+        "failed": 1,
+        "partial": 1,
+        "uncertain": 1,
+        "pending": 1,
+        "not_executed": 2,
+        "total": 7,
+    }
+
+
+def test_summarize_actions_unknown_status_is_uncertain():
+    entries = [
+        {},
+        {"status": "unexpected"},
+    ]
+
+    summary = menu._summarize_actions(entries, 2)
+
+    assert summary["uncertain"] == 2
+    assert summary["success"] == 0
+
+
+def test_uncertain_action_halts_remaining_containment(monkeypatch, tmp_path):
+    import json
+
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    def execute(action, log):
+        log.append(
+            {
+                "type": action["type"],
+                "status": "uncertain",
+                "result": "Simulated command timeout",
+                "undo": ["example-undo"],
+            }
+        )
+        return False
+
+    execution = Mock(side_effect=execute)
+    monkeypatch.setattr(menu, "execute_action", execution)
+
+    menu.run_rapid_response()
+
+    assert execution.call_count == 1
+
+    audit = json.loads((tmp_path / "audit.json").read_text())
+
+    assert audit["summary"]["uncertain"] == 1
+    assert audit["summary"]["not_executed"] == 1
+    assert audit["summary"]["success"] == 0
+    assert audit["actions"][0]["undo"] == ["example-undo"]
+
+
+def test_partial_action_is_not_counted_as_success(monkeypatch, tmp_path):
+    import json
+
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    def execute(action, log):
+        log.append(
+            {
+                "type": action["type"],
+                "status": "partial",
+                "result": "Incomplete containment",
+                "undo": ["example-undo"],
+            }
+        )
+        return True
+
+    execution = Mock(side_effect=execute)
+    monkeypatch.setattr(menu, "execute_action", execution)
+
+    menu.run_rapid_response()
+
+    assert execution.call_count == 2
+
+    audit = json.loads((tmp_path / "audit.json").read_text())
+
+    assert audit["summary"]["partial"] == 2
+    assert audit["summary"]["success"] == 0
+    assert audit["summary"]["failed"] == 0
+    assert audit["summary"]["not_executed"] == 0
+
+
+def test_missing_action_record_halts_containment(monkeypatch, tmp_path):
+    import json
+
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    execution = Mock(return_value=False)
+    monkeypatch.setattr(menu, "execute_action", execution)
+
+    menu.run_rapid_response()
+
+    assert execution.call_count == 1
+
+    audit = json.loads((tmp_path / "audit.json").read_text())
+
+    assert audit["summary"]["uncertain"] == 1
+    assert audit["summary"]["not_executed"] == 1
+    assert audit["actions"][0]["status"] == "uncertain"
+    assert audit["actions"][0]["undo"] is None
