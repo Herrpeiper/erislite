@@ -744,3 +744,221 @@ def test_run_undo_continues_after_success(monkeypatch, tmp_path):
     undo.run_undo(path)
 
     assert execute.call_count == 2
+
+
+def _prepare_replay_test(monkeypatch, tmp_path):
+    import json
+
+    from erislite.response.rapid_response import undo
+
+    path = tmp_path / "response.json"
+    path.write_text(
+        json.dumps(
+            {
+                "actions": [
+                    {
+                        "type": "lock_user",
+                        "status": "succeeded",
+                        "data": {"username": "testuser"},
+                        "undo": ["usermod", "-U", "testuser"],
+                    }
+                ]
+            }
+        )
+    )
+    path.chmod(0o600)
+
+    monkeypatch.setattr(undo, "clear_screen", lambda: None)
+    monkeypatch.setattr(undo, "pause_return", lambda: None)
+    monkeypatch.setattr(
+        undo.Confirm,
+        "ask",
+        lambda *args, **kwargs: True,
+    )
+
+    return path
+
+
+def test_run_undo_does_not_replay_successful_operation(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+    undo.run_undo(path)
+
+    assert execute.call_count == 1
+
+
+def test_run_undo_does_not_retry_failed_operation(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(return_value=(False, "Simulated failure"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+    undo.run_undo(path)
+
+    assert execute.call_count == 1
+
+
+def test_run_undo_does_not_replay_after_interruption(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    import pytest
+
+    from erislite.response.rapid_response import undo
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(side_effect=KeyboardInterrupt())
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    with pytest.raises(KeyboardInterrupt):
+        undo.run_undo(path)
+
+    # Simulate restarting the recovery workflow.
+    execute.reset_mock()
+    execute.side_effect = None
+    execute.return_value = (True, "Restored")
+
+    undo.run_undo(path)
+
+    execute.assert_not_called()
+
+
+def test_undo_refuses_execution_when_intent_write_fails(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo, undo_journal
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    def fail_write(*args, **kwargs):
+        raise OSError("Simulated journal write failure")
+
+    monkeypatch.setattr(undo_journal, "record_undo_state", fail_write)
+
+    undo.run_undo(path)
+
+    execute.assert_not_called()
+
+
+def test_undo_completion_write_failure_blocks_replay(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo, undo_journal
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    original = undo_journal.record_undo_state
+
+    def fail_completion(log_file, state, index, entry, status):
+        if status != "started":
+            raise OSError("Simulated completion write failure")
+        return original(log_file, state, index, entry, status)
+
+    monkeypatch.setattr(undo_journal, "record_undo_state", fail_completion)
+
+    undo.run_undo(path)
+    undo.run_undo(path)
+
+    assert execute.call_count == 1
+
+
+def test_undo_refuses_corrupted_journal(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo, undo_journal
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    journal = undo_journal.journal_path(path)
+    journal.write_text('{"version": 1, "attempts": "invalid"}')
+    journal.chmod(0o600)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    undo.run_undo(path)
+
+    execute.assert_not_called()
+
+
+def test_concurrent_undo_lock_refuses_second_session(tmp_path):
+    import pytest
+
+    from erislite.response.rapid_response import undo_journal
+
+    path = tmp_path / "response.json"
+
+    with undo_journal.exclusive_undo_lock(path):
+        with pytest.raises(ValueError, match="Another undo session"):
+            with undo_journal.exclusive_undo_lock(path):
+                pass
+
+
+def test_deleted_undo_journal_does_not_allow_replay(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    from erislite.response.rapid_response import undo, undo_journal
+
+    path = _prepare_replay_test(monkeypatch, tmp_path)
+
+    execute = Mock(return_value=(True, "Restored"))
+    monkeypatch.setattr(undo, "_execute_undo", execute)
+
+    # First recovery succeeds and creates its journal.
+    undo.run_undo(path)
+    assert execute.call_count == 1
+
+    journal = undo_journal.journal_path(path)
+    assert journal.exists()
+
+    # Simulate accidental deletion of the recovery journal.
+    journal.unlink()
+
+    # Reopening the original log must not replay the operation.
+    undo.run_undo(path)
+
+    assert execute.call_count == 1
+
+
+def test_undo_lock_rejects_world_writable_ancestor(tmp_path):
+    import pytest
+
+    from erislite.response.rapid_response import undo_journal
+
+    # Simulate an unsafe source or runtime directory.
+    unsafe_parent = tmp_path / "unsafe_parent"
+    unsafe_parent.mkdir()
+    unsafe_parent.chmod(0o777)
+
+    # The immediate log directory appears secure.
+    log_dir = unsafe_parent / "rapid_response"
+    log_dir.mkdir(mode=0o700)
+
+    log_file = log_dir / "response.json"
+    log_file.write_text("{}")
+    log_file.chmod(0o600)
+
+    # A secure immediate directory is not sufficient when
+    # an ancestor can be replaced by another local user.
+    with pytest.raises(ValueError, match="writable ancestor"):
+        with undo_journal.exclusive_undo_lock(log_file):
+            pass

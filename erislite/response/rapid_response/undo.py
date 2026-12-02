@@ -21,7 +21,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from erislite.network.firewall import build_ip_block_commands
-from erislite.response.rapid_response import utils
+from erislite.response.rapid_response import undo_journal, utils
 from erislite.response.rapid_response.triage import CRON_DIRS
 from erislite.response.rapid_response.utils import (
     LOG_DIR,
@@ -349,8 +349,8 @@ def _log_is_trusted(log_file: Path) -> tuple[bool, str]:
     except OSError as exc:
         return False, str(exc)
 
-    if not stat.S_ISREG(info.st_mode):
-        return False, f"{log_file} is not a regular file"
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        return False, f"{log_file} is not a regular file or has multiple hard links"
 
     if info.st_uid not in (0, os.geteuid()):
         return False, f"{log_file} is owned by uid {info.st_uid}"
@@ -361,58 +361,91 @@ def _log_is_trusted(log_file: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def run_undo(log_file: Path) -> None:
-    clear_screen()
-
-    if not log_file.exists():
-        console.print(f"[red]Log file not found: {log_file}[/]")
-        pause_return()
-        return
-
+def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
+    """Process one response log while holding its exclusive recovery lock."""
     trusted, reason = _log_is_trusted(log_file)
-
     if not trusted:
         console.print(f"[red]Refusing to use response log:[/] {reason}")
-        pause_return()
         return
 
     try:
-        entries = json.loads(read_regular_bytes(log_file)).get("actions", [])
-    except (OSError, ValueError) as exc:
-        console.print(f"[red]Could not read response log:[/] {exc}")
-        pause_return()
+        source = read_regular_bytes(log_file)
+        document = json.loads(source)
+        if not isinstance(document, dict):
+            raise ValueError("Response log must contain a JSON object")
+        entries = document.get("actions", [])
+        if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
+            raise ValueError("Response log actions must be a list of objects")
+        digest = hashlib.sha256(source).hexdigest()
+        state = undo_journal.load_undo_state(log_file, digest, new_lock=new_lock)
+    except (OSError, ValueError, TypeError) as exc:
+        console.print(f"[red]Could not safely read recovery records:[/] {exc}")
         return
 
-    undoable = [entry for entry in entries if _is_undo_eligible(entry)]
-
+    undoable = [
+        (index, entry)
+        for index, entry in enumerate(entries)
+        if _is_undo_eligible(entry) and str(index) not in state["attempts"]
+    ]
     restricted = [entry for entry in entries if entry.get("undo") and not _is_undo_eligible(entry)]
+    attempted = len(state["attempts"])
 
     if restricted:
         console.print(
             f"[yellow]{len(restricted)} recovery operation(s) "
-            "require manual verification and are excluded "
-            "from automatic undo.[/]"
+            "require manual verification and are excluded from automatic undo.[/]"
+        )
+    if attempted:
+        console.print(
+            f"[yellow]{attempted} previously attempted undo operation(s) "
+            "are blocked from automatic replay. Inspect the journal and system state.[/]"
         )
 
     if not undoable:
-        console.print("[yellow]No undoable actions found in this log.[/]")
-        pause_return()
+        console.print("[yellow]No unattempted, eligible undo actions found in this log.[/]")
         return
 
     console.print(f"[bold cyan]Undoable Actions ({len(undoable)})[/]\n")
-
-    for index, entry in enumerate(undoable, start=1):
-        console.print(f"[cyan][{index}][/] {entry['type']} — {_format_undo(entry['undo'])}")
+    for display_index, (_, entry) in enumerate(undoable, start=1):
+        console.print(
+            f"[cyan][{display_index}][/] {entry.get('type', '?')} — {_format_undo(entry['undo'])}"
+        )
 
     console.print()
-
     if not Confirm.ask("[yellow]Run all undo operations?[/]", default=False):
         console.print("[yellow]Undo cancelled.[/]")
-        pause_return()
         return
 
-    for entry in undoable:
-        success, detail = _execute_undo(entry)
+    for index, entry in undoable:
+        try:
+            # Commit the intent before any state-changing command is attempted.
+            state = undo_journal.record_undo_state(log_file, state, index, entry, "started")
+        except (OSError, ValueError, TypeError) as exc:
+            console.print(f"[bold red]Undo intent could not be persisted:[/] {exc}")
+            console.print("[yellow]No further undo commands will run.[/]")
+            break
+
+        try:
+            success, detail = _execute_undo(entry)
+        except Exception as exc:
+            # The persisted 'started' state blocks replay after unexpected errors.
+            console.print(f"[bold red]Undo outcome requires review:[/] {exc}")
+            console.print("[yellow]Inspect system state before continuing.[/]")
+            break
+
+        try:
+            state = undo_journal.record_undo_state(
+                log_file,
+                state,
+                index,
+                entry,
+                "succeeded" if success else "requires_review",
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            # The previously committed intent remains sufficient to block replay.
+            console.print(f"[bold red]Undo result could not be persisted:[/] {exc}")
+            console.print("[yellow]Inspect the journal and system state before continuing.[/]")
+            break
 
         if success:
             console.print(f"[green]Undone:[/] {_format_undo(entry['undo'])}")
@@ -421,6 +454,21 @@ def run_undo(log_file: Path) -> None:
             console.print("[bold red]Remaining undo operations halted.[/]")
             console.print("[yellow]Inspect system state before continuing.[/]")
             break
+
+
+def run_undo(log_file: Path) -> None:
+    clear_screen()
+    log_file = Path(log_file)
+    if not log_file.exists():
+        console.print(f"[red]Log file not found: {log_file}[/]")
+        pause_return()
+        return
+
+    try:
+        with undo_journal.exclusive_undo_lock(log_file) as new_lock:
+            _run_undo_locked(log_file, new_lock=new_lock)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Refusing unsafe recovery session:[/] {exc}")
 
     pause_return()
 

@@ -62,6 +62,7 @@ def test_show_import_warning_suspicious(monkeypatch):
 def test_main_runs_safety_check_before_cli(monkeypatch):
     events = []
 
+    monkeypatch.setattr(main.os, "geteuid", lambda: 1000)
     monkeypatch.setattr(
         main,
         "check_root_safety",
@@ -153,3 +154,33 @@ def test_non_root_only_warns(monkeypatch):
 
     assert main.check_root_safety(False, euid=1000) is True
     assert any("IMPORT ENVIRONMENT WARNING" in str(item) for call in printed for item in call)
+
+
+def test_root_startup_initializes_storage_before_cli(monkeypatch):
+    events = []
+    monkeypatch.setattr(main.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(main, "check_root_safety", lambda *args: True)
+    monkeypatch.setattr(
+        main.runtime_storage, "initialize_runtime_storage", lambda: events.append("storage")
+    )
+    monkeypatch.setattr(main, "load_or_create_profile", lambda: {})
+    monkeypatch.setattr(main, "show_splash", lambda profile: events.append("splash"))
+    monkeypatch.setattr(main, "launch_cli", lambda profile: events.append("cli"))
+
+    assert main.main([]) == 0
+    assert events == ["storage", "splash", "cli"]
+
+
+def test_root_startup_aborts_when_storage_is_unsafe(monkeypatch):
+    events = []
+    monkeypatch.setattr(main.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(main, "check_root_safety", lambda *args: True)
+
+    def fail_storage():
+        raise ValueError("unsafe directory")
+
+    monkeypatch.setattr(main.runtime_storage, "initialize_runtime_storage", fail_storage)
+    monkeypatch.setattr(main, "launch_cli", lambda profile: events.append("cli"))
+
+    assert main.main([]) == 1
+    assert events == []

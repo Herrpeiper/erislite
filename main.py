@@ -23,6 +23,7 @@ INSTALL_ISSUES = find_unsafe_install_paths()
 from rich.console import Console  # noqa: E402
 
 from erislite.accounts.profile import load_or_create_profile  # noqa: E402
+from erislite.response.rapid_response import runtime_storage  # noqa: E402
 from erislite.ui.cli import launch_cli  # noqa: E402
 from erislite.ui.splash import show_splash  # noqa: E402
 
@@ -111,6 +112,13 @@ def main(argv=None) -> int:
 
     if not check_root_safety(args.allow_unsafe_install):
         return 1
+
+    if os.geteuid() == 0:
+        try:
+            runtime_storage.initialize_runtime_storage()
+        except (OSError, ValueError) as exc:
+            console.print(f"[bold red]Protected Rapid Response storage unavailable:[/] {exc}")
+            return 1
 
     profile = load_or_create_profile()
     show_splash(profile)
