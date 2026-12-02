@@ -16,10 +16,30 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from erislite.security.safe_io import open_private_dir, read_regular_bytes, write_private_json
+from erislite.security.safe_io import (
+    open_private_dir,
+    read_trusted_regular_bytes,
+    write_private_bytes,
+)
 
 VERSION = 1
 STATES = frozenset({"started", "succeeded", "requires_review"})
+MAX_JOURNAL_BYTES = 4 * 1024 * 1024
+
+
+def _write_undo_state(path: Path, state: dict) -> None:
+    """Atomically persist an undo journal within the configured size limit."""
+
+    payload = json.dumps(state, indent=2).encode("utf-8")
+
+    if len(payload) > MAX_JOURNAL_BYTES:
+        raise ValueError(f"Undo journal exceeds maximum size of {MAX_JOURNAL_BYTES} bytes")
+
+    write_private_bytes(
+        path,
+        payload,
+        mode=0o600,
+    )
 
 
 def journal_path(log_file: Path) -> Path:
@@ -144,7 +164,7 @@ def load_undo_state(log_file: Path, source_digest: str, *, new_lock: bool = Fals
         initial = {"version": VERSION, "source_sha256": source_digest, "attempts": {}}
         # The initial journal must be durable before any undo can run.
         # If publication is uncertain, propagate the error and refuse execution.
-        write_private_json(path, initial, mode=0o600)
+        _write_undo_state(path, initial)
         return initial
 
     if new_lock:
@@ -153,7 +173,12 @@ def load_undo_state(log_file: Path, source_digest: str, *, new_lock: bool = Fals
             "inspect system state before attempting recovery"
         )
 
-    state = json.loads(read_regular_bytes(path))
+    source = read_trusted_regular_bytes(
+        path,
+        max_bytes=MAX_JOURNAL_BYTES,
+        private=True,
+    )
+    state = json.loads(source)
     if not isinstance(state, dict) or type(state.get("version")) is not int:
         raise ValueError("Invalid undo journal schema")
     if state["version"] != VERSION or state.get("source_sha256") != source_digest:
@@ -209,5 +234,5 @@ def record_undo_state(log_file: Path, state: dict, index: int, entry: dict, stat
             key: {"status": status, "action_sha256": digest},
         },
     }
-    write_private_json(journal_path(log_file), updated, mode=0o600)
+    _write_undo_state(journal_path(log_file), updated)
     return updated

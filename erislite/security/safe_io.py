@@ -257,6 +257,7 @@ def read_trusted_regular_bytes(
     path: PathLike,
     *,
     max_bytes: int,
+    private: bool = False,
 ) -> bytes:
     """Read a bounded regular file after validating its open descriptor.
 
@@ -290,7 +291,9 @@ def read_trusted_regular_bytes(
         if before.st_uid not in (0, os.geteuid()):
             raise UnsafePathError(f"Untrusted file owner: {path}")
 
-        if before.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        forbidden_permissions = 0o077 if private else 0o022
+
+        if before.st_mode & forbidden_permissions:
             raise UnsafePathError(f"Unsafe file permissions: {path}")
 
         if before.st_size > max_bytes:
