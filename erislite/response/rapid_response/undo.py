@@ -17,6 +17,7 @@ import stat
 from pathlib import Path
 
 from rich import box
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -31,6 +32,7 @@ from erislite.response.rapid_response.utils import (
 from erislite.security.safe_io import (
     open_private_dir,
     read_regular_bytes,
+    read_trusted_regular_bytes,
 )
 from erislite.ui.console import console
 from erislite.ui.utils import clear_screen, pause_return
@@ -481,7 +483,15 @@ def select_and_undo() -> None:
         pause_return()
         return
 
-    logs = sorted(LOG_DIR.glob("rapid_response_*.json"), reverse=True)
+    logs = []
+
+    for candidate in sorted(
+        LOG_DIR.glob("rapid_response_*.json"),
+        reverse=True,
+    ):
+        trusted, _reason = _log_is_trusted(candidate)
+        if trusted:
+            logs.append(candidate)
 
     if not logs:
         console.print("[yellow]No rapid response logs found.[/]")
@@ -500,11 +510,23 @@ def select_and_undo() -> None:
     table.add_column("Timestamp", style="dim")
 
     for index, log in enumerate(logs, start=1):
+        timestamp = "—"
+
         try:
-            with open(log, "r", encoding="utf-8") as file:
-                timestamp = json.load(file).get("timestamp", "—")
-        except Exception:
-            timestamp = "—"
+            source = read_trusted_regular_bytes(
+                log,
+                max_bytes=4 * 1024 * 1024,
+            )
+            document = json.loads(source)
+
+            if isinstance(document, dict):
+                value = document.get("timestamp")
+
+                if isinstance(value, str):
+                    timestamp = escape(value[:80])
+
+        except (OSError, ValueError, UnicodeError, TypeError):
+            pass
 
         table.add_row(str(index), log.name, timestamp)
 

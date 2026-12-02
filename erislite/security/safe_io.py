@@ -251,3 +251,67 @@ def read_regular_bytes(path: PathLike) -> bytes:
         if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
             raise UnsafePathError(f"Refusing to read non-regular file: {path}")
         return file.read()
+
+
+def read_trusted_regular_bytes(
+    path: PathLike,
+    *,
+    max_bytes: int,
+) -> bytes:
+    """Read a bounded regular file after validating its open descriptor.
+
+    Reject symlinks, unexpected ownership, multiple hard links,
+    group/world-writable files, and oversized content.
+    """
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1:
+        raise ValueError("max_bytes must be a positive integer")
+
+    path = Path(path)
+    dir_fd = open_private_dir(path.parent, create=False)
+
+    try:
+        fd = os.open(
+            path.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+            dir_fd=dir_fd,
+        )
+    finally:
+        os.close(dir_fd)
+
+    with os.fdopen(fd, "rb") as file:
+        before = os.fstat(file.fileno())
+
+        if not stat.S_ISREG(before.st_mode):
+            raise UnsafePathError(f"Not a regular file: {path}")
+
+        if before.st_nlink != 1:
+            raise UnsafePathError(f"Unexpected hard-link count: {path}")
+
+        if before.st_uid not in (0, os.geteuid()):
+            raise UnsafePathError(f"Untrusted file owner: {path}")
+
+        if before.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise UnsafePathError(f"Unsafe file permissions: {path}")
+
+        if before.st_size > max_bytes:
+            raise UnsafePathError(f"File exceeds read limit: {path}")
+
+        data = file.read(max_bytes + 1)
+
+        if len(data) > max_bytes:
+            raise UnsafePathError(f"File exceeds read limit: {path}")
+
+        after = os.fstat(file.fileno())
+
+        if (
+            before.st_size,
+            before.st_mtime_ns,
+            before.st_ctime_ns,
+        ) != (
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        ):
+            raise UnsafePathError(f"File changed during read: {path}")
+
+        return data
