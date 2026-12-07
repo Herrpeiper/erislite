@@ -4,10 +4,10 @@
 > Current published baseline: v1.6.0  
 > Next planned release: v1.7.0 — Competition Readiness  
 > Roadmap started: November 23, 2026  
-> Last updated: November 30, 2026  
+> Last updated: December 7, 2026  
 > Status: M2 — Critical hardening in progress; release acceptance pending.  
 > Development branch: `dev/v1.7`  
-> Recorded development checkpoint: `8d101acb4e2a4afc66465a82f5d158e4ef847541`
+> Recorded development checkpoint: `d90a41366f94e0a499227499b8ecd6dbc83a869e`
 
 ## Mission
 
@@ -49,14 +49,14 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 
 | ID | Priority | Workstream | Deliverable | Exit criteria | Progress |
 | --- | --- | --- | --- | --- | --- |
-| EL-COMP-001 | P0 | Safe response | Competition-aware safeguards for live actions | Explicit action selection and confirmation; service-impact guardrails tested | In progress — automated safeguards advanced; live validation and replay protection pending |
-| EL-COMP-002 | P0 | Audit durability | Stop subsequent live actions after unrecoverable response log failure | Fault-injection tests verify failure behavior and preserved records | Automated exit criteria met for tested cases; operational validation and residual hardening pending |
-| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | In progress — recovery sequencing and failure tests implemented; interruption rehearsal pending |
+| EL-COMP-001 | P0 | Safe response | Competition-aware safeguards for live actions | Explicit action selection and confirmation; service-impact guardrails tested | In progress — durable replay protection implemented; live validation and remaining operator safeguards pending |
+| EL-COMP-002 | P0 | Audit durability | Stop subsequent live actions after unrecoverable response log failure | Fault-injection tests verify failure behavior and preserved records | Automated durability and recovery journal safeguards validated; operational validation and residual hardening pending |
+| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | In progress — trusted backup reads and shared size enforcement validated; source identity and interruption rehearsal pending |
 | EL-COMP-004 | P1 | Sweep workflow | Competition-focused profile using existing checks | Profile scope documented; test coverage and results validated | Pending validation and implementation |
 | EL-COMP-005 | P1 | Deception safety | Preflight checks for optional Odyssey listeners | No silent port conflicts; operator explicitly opts in | Pending validation and implementation |
 | EL-COMP-006 | P1 | Findings accuracy | Validate severity, coverage, and prioritization | Seeded test cases have expected findings; failed scans are visible | Pending dedicated scenario validation |
 | EL-COMP-007 | P1 | Deployment | Document and test clean/offline installation | Repeatable installation and launch on selected Linux targets | Pending |
-| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 902 local tests passed; CI matrix verification pending |
+| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 984 local tests passed; CI matrix verification pending |
 | EL-COMP-009 | P2 | Operator handoff | Quick-start guide and concise reporting workflow | Teammate can deploy, inspect, and export evidence in rehearsal | Pending |
 | EL-COMP-010 | P2 | Performance | Benchmark quick/competition/full sweeps | Timing and resource usage recorded; bottlenecks triaged | Pending |
 
@@ -76,8 +76,8 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Containment halts after an uncertain outcome; remaining actions are counted.
 - [x] Uncertain, pending, failed, and unrecognized action statuses excluded from automatic undo when status is present.
 - [x] Undo workflow halts after a reported failure; automated workflow tests added.
-- [ ] Prevent unintended replay of completed or indeterminate undo operations through persistent recovery state and appropriate state verification.
-- [ ] Validate undo log structure and reject malformed records safely.
+- [x] Persistent undo state and replay protection implemented and tested for completed, interrupted, and indeterminate operations.
+- [x] Response-log structure, journal schema, action indices, and action digest consistency validated for tested cases.
 - [ ] Correct undo selection bounds and action reversibility labels.
 - [ ] Verify backend-specific mutation outcomes and service preservation in isolated Linux environments.
 
@@ -90,7 +90,7 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Distinguish post-publication synchronization uncertainty from ordinary pre-publication failure for file writes.
 - [x] Generate collision-resistant audit paths using microsecond timestamps and random identifiers.
 - [x] Record structured execution summaries, including partial, uncertain, pending, and not-executed counts.
-- [ ] Persist undo intent and outcomes; reconcile interrupted recovery before permitting retries.
+- [x] Persist undo intent and outcomes; require manual reconciliation of interrupted or indeterminate recovery.
 - [ ] Review publication-uncertainty handling across callers, including directory creation and retry behavior.
 - [ ] Review exclusive initial log creation and concurrent filesystem/path ownership protections.
 - [ ] Validate audit persistence and recovery after interruption on isolated systems.
@@ -104,6 +104,9 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Stage restored content before exclusive publication; existing destination and symlink refusal tested.
 - [x] Report restoration publication uncertainty; simulated failure tests added.
 - [x] Shared secure I/O durability improvements applied to recovery records.
+- [x] Validate quarantine backup ownership, permissions, hard-link count, and bounded reads.
+- [x] Enforce a shared 4 MiB limit during quarantine creation and restoration.
+- [x] Verify oversized cron sources remain untouched when quarantine is refused.
 - [ ] Verify cron file identity and containment preconditions immediately before removal; assess remaining race conditions.
 - [ ] Review legacy recovery records lacking digests and recovery manifest reconciliation.
 - [ ] Validate interrupted containment, restoration, and recovery evidence in isolated Linux environments.
@@ -114,7 +117,7 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Add 39 regression tests during the November 30 session.
 - [x] Exercise filesystem synchronization failure, partial execution, command timeouts, audit persistence, outcome reporting, and undo restrictions using automated tests.
 - [x] Run full local regression suite (902 passed, 78 skipped) and Ruff lint checks.
-- [ ] Confirm final formatting check at the published development checkpoint (last supplied formatting report identified one file requiring formatting).
+- [x] Confirm formatting at the December 7 development checkpoint (179 files already formatted).
 - [ ] Verify CI results across the maintained Python matrix; record any unsupported environments or skips.
 - [ ] Measure coverage and identify remaining critical negative/error paths.
 - [ ] Complete isolated-system integration and operational validation.
@@ -124,7 +127,7 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 | Window | Milestone | Expected output | Progress |
 | --- | --- | --- | --- |
 | Nov 23–29, 2026 | M1 — Baseline audit and test inventory | Source audit, issue list, reproducible test baseline | Largely complete; measured coverage and baseline audit linkage outstanding |
-| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **In progress** — secure persistence and response outcome hardening advanced |
+| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **In progress** — durable recovery, protected storage, and quarantine security advanced |
 | Dec 14–20, 2026 | M3 — Integration and deployment validation | Candidate build, install/launch checks, operator documentation | Pending |
 | **Dec 21–27, 2026** | **M4 — Competition rehearsal** | **Testable candidate on isolated Linux hosts, scenario findings, benchmark records** | Pending |
 | After rehearsal, before competition | M5 — Release and NCAE submission | Public tagged build, disclosed custom resources, staff approval request | Pending |
@@ -134,15 +137,33 @@ Dates are planning targets, not confirmed competition deadlines. The Christmas-w
 
 ### Proposed next development sequence (M2)
 
-| Target window | Tasks | Workstreams |
+| ID | Task | Status |
 | --- | --- | --- |
-| Dec 1 | Undo replay protection, persistent undo state, malformed record validation | EL-COMP-001/002 |
-| Dec 2 | Cron identity verification and interrupted recovery review | EL-COMP-003 |
-| Dec 3 | Undo selection bounds, reversibility display, remaining operator safeguards | EL-COMP-001 |
-| Dec 4 | Begin isolated Linux VM validation and review outstanding P0 issues | EL-COMP-001/002/003/008 |
-| Dec 5–13 | Resolve remaining P0 defects, verify CI, and review readiness for M3 | EL-COMP-001/002/003/008 |
+| D3-01 | Recovery log discovery and metadata validation | Complete |
+| D3-02 | Trusted and bounded undo journals | Complete |
+| D3-03A | Protected storage traversal | Complete |
+| D3-03B | Storage ownership and permissions | Complete |
+| D3-03C | Runtime directory identity | Complete |
+| D3-03D.1 | Recovery execution security | Complete |
+| D3-03D.2 | Recovery lock and journal consistency | Complete |
+| D3-03D.3A | Trusted quarantine backup restoration | Automated validation passed |
+| D3-03D.3B | Shared quarantine size enforcement | Automated validation passed |
+| D3-03D.3C | Original-file identity and concurrent modification checks | Next |
+| D3-03D.4 | Protected runtime path enforcement | Pending |
+| D3-03D.5 | Cross-component regression | Pending |
+| D3-03E | Privileged Linux integration | Pending |
+| D3-04 | Remaining containment and operator safeguards | Pending |
+| D4 | Release preparation and validation | Pending |
 
-This sequence is a proposed working plan, not a commitment to close all issues by a particular day. P0 findings take precedence over feature additions.
+### Remaining planning windows
+
+- Dec 8–10: Complete remaining D3-03 automated hardening.
+- Dec 11–14: Address D3-04 containment and operator safeguards.
+- Dec 15–17: Privileged integration and final security audit.
+- Dec 18–20: Documentation, packaging, and candidate preparation.
+- Dec 21–27: Competition rehearsal.
+
+Dates remain planning targets. P0 defects take precedence over schedule and feature additions.
 
 ## Development evidence log
 
@@ -171,6 +192,58 @@ Full suite runtime at the end of the session: 20.59 seconds. Skips were reported
 
 **Evidence boundaries:** Test results are maintainer-reported local results, not independent CI verification. The final supplied formatting report showed one file needing formatting; the post-correction formatting output was not recorded. Simulated timeouts and synchronization failures do not establish live firewall behavior or actual crash durability. Collision-resistant filenames do not enforce exclusive creation. Recovery replay protection and persistent undo outcome tracking remain open. Historical logs without a status remain eligible under existing undo validation rules; this compatibility path requires further review.
 
+### December 7, 2026 — M2 checkpoint
+
+Development continued in GitHub Codespaces using Python 3.14.2
+on `dev/v1.7`.
+
+Recorded development checkpoint: [`d90a413`](https://github.com/Herrpeiper/erislite/commit/d90a41366f94e0a499227499b8ecd6dbc83a869e).
+
+#### Implementation evidence
+
+- Durable undo journals and persistent replay protection.
+- Trusted and bounded recovery log and journal reads.
+- Protected runtime storage traversal, ownership, permissions,
+  and directory identity validation.
+- Recovery lock identity and journal/action consistency checks.
+- Trusted quarantine backup validation.
+- Shared 4 MiB quarantine creation and restoration limit.
+- Bounded regular-file reads and nonblocking file opening.
+- Explicit test fixture permissions for recovery tests.
+
+#### December 7 commits
+
+| Commit | Description |
+| --- | --- |
+| [`5601c6d`](https://github.com/Herrpeiper/erislite/commit/5601c6d) | Harden runtime storage traversal and directory identity |
+| [`ce5dfb0`](https://github.com/Herrpeiper/erislite/commit/ce5dfb0) | Harden recovery execution and journal consistency |
+| [`d90a413`](https://github.com/Herrpeiper/erislite/commit/d90a413) | Enforce trusted and bounded quarantine backups |
+
+#### Validation results
+
+| Metric | Start | End |
+| --- | ---: | ---: |
+| Full regression tests passed | 937 | 984 |
+| Tests skipped | 80 | 80 |
+| Test failures | 0 | 0 |
+| Ruff lint violations | 0 | 0 |
+
+- New passing tests during session: 47.
+- Final targeted quarantine/action/undo suite: 107 passed.
+- Final full regression runtime: 19.32 seconds.
+- Formatting validation: 179 files already formatted.
+- D3-03 major work packages completed: 5 of 9.
+
+**Evidence boundaries:** Local automated test results are
+maintainer-reported. Privileged integration, CI matrix verification,
+measured coverage, original-file identity verification, concurrent
+modification detection, and direct restoration boundary tests remain
+outstanding. Historical backups exceeding the new restoration limit
+require manual review. Automated tests do not establish actual crash
+durability or live service preservation.
+
+**Next development checkpoint:** D3-03D.3C.
+
 ## Release acceptance criteria
 
 The v1.7.0 candidate is ready for competition submission when all required criteria below are met:
@@ -180,7 +253,7 @@ The v1.7.0 candidate is ready for competition submission when all required crite
 - [ ] Any new competition preset is tested and documented. — Pending if introduced.
 - [ ] Scan failures and permission gaps are reported as incomplete coverage, not clean security results. — Dedicated scenario validation pending.
 - [ ] Live containment safeguards and audit failures are validated using isolated test systems. — Automated fault-injection evidence recorded; live validation pending.
-- [ ] Restore/undo paths are tested where supported; irreversible actions are clearly identified. — Automated tests advanced; replay protection and display correction pending.
+- [ ] Restore/undo paths are tested where supported; irreversible actions are clearly identified. — Automated replay protection and quarantine safeguards validated; display correction and live recovery validation pending.
 - [ ] CI passes across the maintained Python matrix. — Not yet verified for this checkpoint.
 - [ ] Clean installation and offline execution are tested on selected Linux distributions. — Pending.
 - [ ] Findings can be reviewed and exported without exposing unintended sensitive information. — Validation pending.
@@ -220,8 +293,8 @@ No submission or approval is established by this update.
 | Offline competition network lacks dependencies | Validate installed dependencies and offline startup in advance |
 | Scope creep threatens Christmas testing | Freeze major feature development for v1.7.0 |
 | NCAE approval timing or rules differ | Recheck current guidance and obtain staff confirmation |
-| Stale or interrupted undo replays a privileged change | Persist recovery state, validate current state, and require review of uncertain operations (pending) |
-| Audit publication or filesystem durability remains uncertain | Halt affected workflows, preserve evidence, and validate recovery and concurrent path protections (partially implemented) |
+| Stale or interrupted undo replays a privileged change | Persistent recovery state and replay protection implemented; live state verification and operational validation pending |
+| Audit publication or filesystem durability remains uncertain | Halt affected workflows and preserve evidence; automated storage and lock protections advanced, privileged validation pending |
 
 ## Development and release workflow
 
@@ -241,4 +314,4 @@ No submission or approval is established by this update.
 
 ---
 
-_Last updated: November 30, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
+_Last updated: December 7, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
