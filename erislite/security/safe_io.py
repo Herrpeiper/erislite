@@ -236,21 +236,48 @@ def private_text_writer(path: PathLike) -> Iterator[io.StringIO]:
     write_private_text(path, buffer.getvalue())
 
 
-def read_regular_bytes(path: PathLike) -> bytes:
+def read_regular_bytes(
+    path: PathLike,
+    *,
+    max_bytes: Optional[int] = None,
+) -> bytes:
     """Read a regular file without following untrusted symlinks."""
+
+    if max_bytes is not None and (
+        isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1
+    ):
+        raise ValueError("max_bytes must be a positive integer")
 
     path = Path(path)
     dir_fd = open_private_dir(path.parent, create=False)
 
     try:
-        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        fd = os.open(
+            path.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+            dir_fd=dir_fd,
+        )
     finally:
         os.close(dir_fd)
 
     with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+        info = os.fstat(file.fileno())
+
+        if not stat.S_ISREG(info.st_mode):
             raise UnsafePathError(f"Refusing to read non-regular file: {path}")
-        return file.read()
+
+        if max_bytes is None:
+            return file.read()
+
+        if info.st_size > max_bytes:
+            raise UnsafePathError(f"File exceeds read limit: {path}")
+
+        content = file.read(max_bytes + 1)
+
+        if len(content) > max_bytes:
+            raise UnsafePathError(f"File exceeds read limit: {path}")
+
+        return content
 
 
 def read_trusted_regular_bytes(

@@ -177,6 +177,7 @@ def test_restore_file_restores_without_world_write(monkeypatch, tmp_path):
     quarantine.mkdir()
     saved = quarantine / "etc_cron.d_job.1"
     saved.write_text("job\n")
+    saved.chmod(0o600)
 
     monkeypatch.setattr(undo, "CRON_DIRS", (str(cron_dir),))
     monkeypatch.setattr(undo.utils, "QUARANTINE_DIR", quarantine)
@@ -213,6 +214,7 @@ def test_restore_file_rejects_destination_outside_cron_dirs(monkeypatch, tmp_pat
     quarantine.mkdir()
     saved = quarantine / "x"
     saved.write_text("x")
+    saved.chmod(0o600)
 
     monkeypatch.setattr(undo, "CRON_DIRS", (str(tmp_path / "cron.d"),))
     monkeypatch.setattr(undo.utils, "QUARANTINE_DIR", quarantine)
@@ -269,6 +271,7 @@ def test_restore_file_rejects_corrupted_backup(monkeypatch, tmp_path):
 
     saved = quarantine / "job.backup"
     saved.write_text("modified job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
 
@@ -297,6 +300,7 @@ def test_restore_file_refuses_existing_destination(monkeypatch, tmp_path):
 
     saved = quarantine / "job.backup"
     saved.write_text("quarantined job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
     destination.write_text("replacement job\n")
@@ -326,6 +330,7 @@ def test_restore_file_accepts_valid_sha256(monkeypatch, tmp_path):
 
     saved = quarantine / "job.backup"
     saved.write_text("valid job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
 
@@ -351,6 +356,7 @@ def test_restore_file_staging_failure_preserves_destination(monkeypatch, tmp_pat
 
     saved = quarantine / "job.backup"
     saved.write_text("original job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
 
@@ -381,6 +387,7 @@ def test_restore_file_refuses_symlink_destination(monkeypatch, tmp_path):
 
     saved = quarantine / "job.backup"
     saved.write_text("quarantined job\n")
+    saved.chmod(0o600)
 
     target = tmp_path / "important"
     target.write_text("original content\n")
@@ -411,6 +418,7 @@ def test_restore_file_publication_failure_preserves_source(monkeypatch, tmp_path
 
     saved = quarantine / "job.backup"
     saved.write_text("original job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
 
@@ -442,6 +450,7 @@ def test_restore_file_reports_post_publication_sync_failure(monkeypatch, tmp_pat
 
     saved = quarantine / "job.backup"
     saved.write_text("restored job\n")
+    saved.chmod(0o600)
 
     destination = cron_dir / "job"
 

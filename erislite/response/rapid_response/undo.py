@@ -31,7 +31,6 @@ from erislite.response.rapid_response.utils import (
 )
 from erislite.security.safe_io import (
     open_private_dir,
-    read_regular_bytes,
     read_trusted_regular_bytes,
 )
 from erislite.ui.console import console
@@ -243,7 +242,10 @@ def _restore_file(entry: dict, undo: dict) -> tuple[bool, str]:
         return False, "Backup path is not inside the Rapid Response quarantine"
 
     try:
-        content = read_regular_bytes(source)
+        content = read_trusted_regular_bytes(
+            source,
+            max_bytes=utils.MAX_QUARANTINE_BACKUP_BYTES,
+        )
     except FileNotFoundError:
         return False, f"Quarantined copy not found: {source}"
     except OSError as exc:

@@ -642,7 +642,10 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     try:
         info = os.lstat(path)
-        content = read_regular_bytes(path)
+        content = read_regular_bytes(
+            path,
+            max_bytes=utils.MAX_QUARANTINE_BACKUP_BYTES,
+        )
         digest = hashlib.sha256(content).hexdigest()
 
         quarantine = Path(utils.QUARANTINE_DIR) / (

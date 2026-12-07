@@ -27,6 +27,7 @@ from erislite.security.command_resolver import (
 from erislite.security.command_runner import run_command
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+MAX_QUARANTINE_BACKUP_BYTES = 4 * 1024 * 1024
 
 
 def runtime_paths(euid: int) -> Tuple[Path, Path]:
