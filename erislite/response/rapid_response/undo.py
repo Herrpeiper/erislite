@@ -37,6 +37,8 @@ from erislite.security.safe_io import (
 from erislite.ui.console import console
 from erislite.ui.utils import clear_screen, pause_return
 
+MAX_RESPONSE_LOG_BYTES = 4 * 1024 * 1024
+
 
 def _format_undo(undo) -> str:
     if isinstance(undo, list):
@@ -371,7 +373,10 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
         return
 
     try:
-        source = read_regular_bytes(log_file)
+        source = read_trusted_regular_bytes(
+            log_file,
+            max_bytes=MAX_RESPONSE_LOG_BYTES,
+        )
         document = json.loads(source)
         if not isinstance(document, dict):
             raise ValueError("Response log must contain a JSON object")
@@ -380,6 +385,10 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
             raise ValueError("Response log actions must be a list of objects")
         digest = hashlib.sha256(source).hexdigest()
         state = undo_journal.load_undo_state(log_file, digest, new_lock=new_lock)
+        undo_journal.validate_undo_state_actions(
+            state,
+            entries,
+        )
     except (OSError, ValueError, TypeError) as exc:
         console.print(f"[red]Could not safely read recovery records:[/] {exc}")
         return
@@ -515,7 +524,7 @@ def select_and_undo() -> None:
         try:
             source = read_trusted_regular_bytes(
                 log,
-                max_bytes=4 * 1024 * 1024,
+                max_bytes=MAX_RESPONSE_LOG_BYTES,
             )
             document = json.loads(source)
 

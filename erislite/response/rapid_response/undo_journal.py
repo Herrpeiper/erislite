@@ -101,24 +101,89 @@ def _validate_ancestor_directories(dir_fd: int) -> None:
         os.close(current_fd)
 
 
+def _verify_lock_identity(
+    log_file: Path,
+    dir_fd: int,
+    lock_fd: int,
+) -> None:
+    """Verify that the recovery path still identifies the held lock."""
+
+    current_dir_fd = open_private_dir(
+        log_file.parent,
+        create=False,
+    )
+
+    try:
+        expected_dir = os.fstat(dir_fd)
+        current_dir = os.fstat(current_dir_fd)
+
+        if (expected_dir.st_dev, expected_dir.st_ino) != (
+            current_dir.st_dev,
+            current_dir.st_ino,
+        ):
+            raise ValueError("Recovery directory changed during lock acquisition")
+
+        _validate_ancestor_directories(current_dir_fd)
+
+        name = f".{log_file.name}.undo.lock"
+
+        expected_lock = os.fstat(lock_fd)
+        current_lock = os.stat(
+            name,
+            dir_fd=current_dir_fd,
+            follow_symlinks=False,
+        )
+
+        if (expected_lock.st_dev, expected_lock.st_ino) != (
+            current_lock.st_dev,
+            current_lock.st_ino,
+        ):
+            raise ValueError("Recovery lock changed during acquisition")
+
+        if (
+            not stat.S_ISREG(current_lock.st_mode)
+            or current_lock.st_nlink != 1
+            or current_lock.st_uid not in (0, os.geteuid())
+            or current_lock.st_mode & 0o077
+        ):
+            raise ValueError("Recovery lock has unsafe type, owner, or permissions")
+
+    finally:
+        os.close(current_dir_fd)
+
+
 @contextmanager
 def exclusive_undo_lock(log_file: Path) -> Iterator[bool]:
     """Serialize recovery sessions using a stable, never-unlinked lock inode."""
+
     dir_fd = open_private_dir(log_file.parent, create=False)
     lock_fd = None
+
     try:
         _validate_ancestor_directories(dir_fd)
 
         name = f".{log_file.name}.undo.lock"
         flags = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
         created = False
+
         try:
-            lock_fd = os.open(name, flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dir_fd)
+            lock_fd = os.open(
+                name,
+                flags | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=dir_fd,
+            )
             created = True
+
         except FileExistsError:
-            lock_fd = os.open(name, flags, dir_fd=dir_fd)
+            lock_fd = os.open(
+                name,
+                flags,
+                dir_fd=dir_fd,
+            )
 
         info = os.fstat(lock_fd)
+
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_nlink != 1
@@ -132,16 +197,30 @@ def exclusive_undo_lock(log_file: Path) -> Iterator[bool]:
             os.fsync(dir_fd)
 
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(
+                lock_fd,
+                fcntl.LOCK_EX | fcntl.LOCK_NB,
+            )
+
         except BlockingIOError as exc:
             raise ValueError("Another undo session is already running for this log") from exc
 
-        # The caller needs to know whether this lock was just created.
-        # An existing lock with a missing journal indicates lost recovery state.
+        # Verify the directory and lock identities after acquisition,
+        # before allowing recovery operations to begin.
+        _verify_lock_identity(
+            log_file,
+            dir_fd,
+            lock_fd,
+        )
+
+        # An existing lock with a missing journal indicates
+        # lost recovery state.
         yield created
+
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
+
         os.close(dir_fd)
 
 
@@ -208,6 +287,24 @@ def load_undo_state(log_file: Path, source_digest: str, *, new_lock: bool = Fals
 def _entry_digest(entry: dict) -> str:
     canonical = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def validate_undo_state_actions(
+    state: dict,
+    entries: list[dict],
+) -> None:
+    """Verify recorded attempts against the original response actions."""
+
+    for key, record in state["attempts"].items():
+        index = int(key)
+
+        if not 0 <= index < len(entries):
+            raise ValueError(f"Undo journal action index out of bounds: {index}")
+
+        expected_digest = _entry_digest(entries[index])
+
+        if record["action_sha256"] != expected_digest:
+            raise ValueError(f"Undo journal action digest mismatch at index {index}")
 
 
 def record_undo_state(log_file: Path, state: dict, index: int, entry: dict, status: str) -> dict:
