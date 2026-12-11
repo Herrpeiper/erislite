@@ -93,7 +93,7 @@ def test_restore_rejects_unsafe_quarantine_backup(tmp_path, monkeypatch, conditi
 
 
 @pytest.mark.parametrize("extra_bytes", [0, 1])
-def test_quarantine_creation_size_boundary(tmp_path, monkeypatch, extra_bytes):
+def test_quarantine_creation_size_boundary(tmp_path, monkeypatch, extra_bytes, cron_action_data):
     """Quarantine only files within the supported recovery limit."""
 
     cron_dir = tmp_path / "cron.d"
@@ -126,7 +126,7 @@ def test_quarantine_creation_size_boundary(tmp_path, monkeypatch, extra_bytes):
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": cron_action_data(source),
         },
         log,
     )
@@ -138,6 +138,7 @@ def test_quarantine_creation_size_boundary(tmp_path, monkeypatch, extra_bytes):
         assert list(quarantine.iterdir()) == []
         assert log[0]["undo"] is None
         assert log[0]["status"] == "failed"
+        assert "size limit" in log[0]["result"].lower()
 
     else:
         assert success is True
@@ -166,6 +167,7 @@ def test_quarantine_rejects_concurrent_source_changes(
     tmp_path,
     monkeypatch,
     condition,
+    cron_action_data,
 ):
     """Refuse removal when the cron source changes during quarantine."""
 
@@ -197,6 +199,8 @@ def test_quarantine_rejects_concurrent_source_changes(
     )
 
     original_write = actions.write_private_json
+
+    action_data = cron_action_data(source)
 
     def modify_source(path, data):
         result = original_write(path, data)
@@ -234,7 +238,7 @@ def test_quarantine_rejects_concurrent_source_changes(
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": action_data,
         },
         log,
     )
@@ -278,6 +282,7 @@ def test_quarantine_rejects_concurrent_source_changes(
 def test_quarantine_rejects_parent_directory_replacement(
     tmp_path,
     monkeypatch,
+    cron_action_data,
 ):
     """Refuse removal when the cron directory identity changes."""
 
@@ -308,6 +313,8 @@ def test_quarantine_rejects_parent_directory_replacement(
         quarantine,
     )
 
+    action_data = cron_action_data(source)
+
     original_write = actions.write_private_json
 
     def replace_parent(path, data):
@@ -330,7 +337,7 @@ def test_quarantine_rejects_parent_directory_replacement(
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": action_data,
         },
         log,
     )
@@ -400,12 +407,25 @@ def test_quarantine_rejects_unsafe_source_type(
         quarantine,
     )
 
+    info = source.lstat()
+    parent = cron_dir.stat()
+
+    action_data = {
+        "path": str(source),
+        "identity": list(actions._cron_source_identity(info)),
+        "sha256": "0" * 64,
+        "parent_identity": [
+            parent.st_dev,
+            parent.st_ino,
+        ],
+    }
+
     log = []
 
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": action_data,
         },
         log,
     )
@@ -413,6 +433,7 @@ def test_quarantine_rejects_unsafe_source_type(
     assert success is False
     assert log[0]["status"] == "failed"
     assert log[0]["undo"] is None
+    assert "missing or invalid" not in log[0]["result"].lower()
 
     assert os.path.lexists(source)
     assert target.read_bytes() == b"protected content\n"
@@ -422,6 +443,7 @@ def test_quarantine_rejects_unsafe_source_type(
 def test_quarantine_rejects_source_modified_during_read(
     tmp_path,
     monkeypatch,
+    cron_action_data,
 ):
     """Reject a source modified while its contents are being acquired."""
 
@@ -450,6 +472,8 @@ def test_quarantine_rejects_source_modified_during_read(
         "QUARANTINE_DIR",
         quarantine,
     )
+
+    action_data = cron_action_data(source)
 
     original_fdopen = os.fdopen
 
@@ -490,7 +514,7 @@ def test_quarantine_rejects_source_modified_during_read(
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": action_data,
         },
         log,
     )
@@ -521,6 +545,7 @@ def test_quarantine_content_integrity_with_stable_metadata(
     tmp_path,
     monkeypatch,
     phase,
+    cron_action_data,
 ):
     """Verify content integrity independently of filesystem timestamps."""
 
@@ -565,6 +590,8 @@ def test_quarantine_content_integrity_with_stable_metadata(
         "_cron_source_identity",
         stable_identity,
     )
+
+    action_data = cron_action_data(source)
 
     original_fdopen = os.fdopen
     original_backup = actions.write_private_bytes
@@ -642,7 +669,7 @@ def test_quarantine_content_integrity_with_stable_metadata(
     success = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(source)},
+            "data": action_data,
         },
         log,
     )

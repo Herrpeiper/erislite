@@ -15,11 +15,20 @@ import os
 import pwd
 import re
 import stat
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import psutil
 
 from erislite.network.firewall import canonical_ip
+from erislite.response.rapid_response import utils
+from erislite.response.rapid_response.cron_identity import (
+    capture_cron_identity,
+)
+from erislite.response.rapid_response.runtime_storage import (
+    _open_strict_directory,
+    _verify_directory_identity,
+)
 
 # Login shells that give an account an interactive session.
 INTERACTIVE_SHELLS = {
@@ -190,37 +199,72 @@ def flagged_users(
     return sorted(contain), sorted(review), None
 
 
-def writable_crons(cron_dirs: Iterable[str] = CRON_DIRS) -> Tuple[List[str], List[str]]:
-    """Return regular cron files that any user can write, plus collection errors.
+def writable_crons(
+    cron_dirs: Iterable[str] = CRON_DIRS,
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Return verified world-writable cron findings and collection errors."""
 
-    Symlinks are skipped: lstat reports 0777 for every symlink, which flagged
-    them all as world-writable.
-    """
-
-    flagged = []
-    errors = []
+    flagged: List[Dict[str, Any]] = []
+    errors: List[str] = []
 
     for directory in cron_dirs:
-        if not os.path.isdir(directory):
-            continue
+        parent_fd = None
+        directory_findings: List[Dict[str, Any]] = []
 
         try:
-            entries = os.scandir(directory)
-        except OSError as exc:
-            errors.append(f"{directory}: could not enumerate cron directory: {exc}")
-            continue
+            parent = Path(directory)
+            parent_fd = _open_strict_directory(parent)
 
-        with entries:
-            for entry in entries:
-                try:
-                    info = os.lstat(entry.path)
-                except OSError:
-                    continue
+            with os.scandir(parent_fd) as entries:
+                for entry in entries:
+                    path = str(parent / entry.name)
 
-                if stat.S_ISREG(info.st_mode) and info.st_mode & stat.S_IWOTH:
-                    flagged.append(entry.path)
+                    try:
+                        info = os.stat(
+                            entry.name,
+                            dir_fd=parent_fd,
+                            follow_symlinks=False,
+                        )
 
-    return sorted(flagged), errors
+                        if not stat.S_ISREG(info.st_mode):
+                            continue
+
+                        if not info.st_mode & stat.S_IWOTH:
+                            continue
+
+                        identity = capture_cron_identity(
+                            parent_fd,
+                            entry.name,
+                            max_bytes=utils.MAX_QUARANTINE_BACKUP_BYTES,
+                        )
+
+                        directory_findings.append(
+                            {
+                                "path": path,
+                                **identity,
+                            }
+                        )
+
+                    except (OSError, ValueError) as exc:
+                        errors.append(f"{path}: could not verify cron source: {exc}")
+
+            # Do not publish findings from a displaced directory.
+            _verify_directory_identity(parent, parent_fd)
+
+            flagged.extend(directory_findings)
+
+        except FileNotFoundError:
+            if parent_fd is not None:
+                errors.append(f"{directory}: cron directory disappeared during collection")
+
+        except (OSError, ValueError) as exc:
+            errors.append(f"{directory}: could not inspect cron directory: {exc}")
+
+        finally:
+            if parent_fd is not None:
+                os.close(parent_fd)
+
+    return sorted(flagged, key=lambda item: item["path"]), errors
 
 
 def suspicious_processes() -> List[Dict[str, Any]]:

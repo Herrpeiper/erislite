@@ -170,7 +170,25 @@ def test_writable_crons_flags_regular_files_only(tmp_path):
 
     flagged, errors = triage.writable_crons([str(cron_dir)])
 
-    assert flagged == [str(writable)]
+    assert len(flagged) == 1
+
+    finding = flagged[0]
+
+    assert finding["path"] == str(writable)
+    assert len(finding["identity"]) == 9
+    assert len(finding["sha256"]) == 64
+
+    info = writable.stat()
+    parent = cron_dir.stat()
+
+    assert finding["identity"][0] == info.st_dev
+    assert finding["identity"][1] == info.st_ino
+
+    assert finding["parent_identity"] == [
+        parent.st_dev,
+        parent.st_ino,
+    ]
+
     assert errors == []
 
 

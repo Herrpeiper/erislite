@@ -305,8 +305,8 @@ def run_rapid_response(dry_run: bool = False) -> None:
 
     if crons:
         console.print("[red]World-Writable Cron Files[/]")
-        for path in crons:
-            console.print(f"  [yellow]{path}[/]")
+        for finding in crons:
+            console.print(f"  [yellow]{finding['path']}[/]")
         console.print()
 
     if collection_errors:

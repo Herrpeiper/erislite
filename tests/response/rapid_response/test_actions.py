@@ -784,7 +784,11 @@ def test_block_ip_uses_ufw_fallback_when_insert_fails(monkeypatch):
     assert "ESTABLISHED" in log[0]["result"]
 
 
-def test_remove_cron_quarantines_outside_cron_dir(monkeypatch, tmp_path):
+def test_remove_cron_quarantines_outside_cron_dir(
+    monkeypatch,
+    tmp_path,
+    cron_action_data,
+):
     cron_dir = tmp_path / "cron.d"
     cron_dir.mkdir()
     job = cron_dir / "evil"
@@ -797,7 +801,7 @@ def test_remove_cron_quarantines_outside_cron_dir(monkeypatch, tmp_path):
     log = []
 
     result = actions.execute_action(
-        {"type": "remove_cron", "data": {"path": str(job)}, "undo": None},
+        {"type": "remove_cron", "data": cron_action_data(job), "undo": None},
         log,
     )
 
@@ -1460,7 +1464,7 @@ def test_lock_target_refuses_active_service_account(monkeypatch):
     assert "example.service" in reason
 
 
-def test_remove_cron_creates_distinct_quarantine_files(monkeypatch, tmp_path):
+def test_remove_cron_creates_distinct_quarantine_files(monkeypatch, tmp_path, cron_action_data):
     cron_dir = tmp_path / "cron.d"
     cron_dir.mkdir()
 
@@ -1481,7 +1485,7 @@ def test_remove_cron_creates_distinct_quarantine_files(monkeypatch, tmp_path):
         result = actions.execute_action(
             {
                 "type": "remove_cron",
-                "data": {"path": str(job)},
+                "data": cron_action_data(job),
                 "undo": None,
             },
             log,
@@ -1503,7 +1507,7 @@ def test_remove_cron_creates_distinct_quarantine_files(monkeypatch, tmp_path):
     assert logs[0]["undo"]["source"] != logs[1]["undo"]["source"]
 
 
-def test_remove_cron_backup_failure_preserves_source(monkeypatch, tmp_path):
+def test_remove_cron_backup_failure_preserves_source(monkeypatch, tmp_path, cron_action_data):
     cron_dir = tmp_path / "cron.d"
     cron_dir.mkdir()
 
@@ -1532,7 +1536,7 @@ def test_remove_cron_backup_failure_preserves_source(monkeypatch, tmp_path):
     result = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(job)},
+            "data": cron_action_data(job),
             "undo": None,
         },
         log,
@@ -1545,7 +1549,7 @@ def test_remove_cron_backup_failure_preserves_source(monkeypatch, tmp_path):
     assert "simulated storage failure" in log[0]["result"]
 
 
-def test_remove_cron_creates_recovery_manifest(monkeypatch, tmp_path):
+def test_remove_cron_creates_recovery_manifest(monkeypatch, tmp_path, cron_action_data):
     import json
 
     cron_dir = tmp_path / "cron.d"
@@ -1569,7 +1573,7 @@ def test_remove_cron_creates_recovery_manifest(monkeypatch, tmp_path):
     result = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(job)},
+            "data": cron_action_data(job),
             "undo": None,
         },
         log,
@@ -1592,7 +1596,7 @@ def test_remove_cron_creates_recovery_manifest(monkeypatch, tmp_path):
     assert Path(manifest["backup"]).exists()
 
 
-def test_remove_cron_manifest_failure_preserves_source(monkeypatch, tmp_path):
+def test_remove_cron_manifest_failure_preserves_source(monkeypatch, tmp_path, cron_action_data):
     cron_dir = tmp_path / "cron.d"
     cron_dir.mkdir()
 
@@ -1623,7 +1627,7 @@ def test_remove_cron_manifest_failure_preserves_source(monkeypatch, tmp_path):
     result = actions.execute_action(
         {
             "type": "remove_cron",
-            "data": {"path": str(job)},
+            "data": cron_action_data(job),
             "undo": None,
         },
         log,

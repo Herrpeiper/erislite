@@ -26,6 +26,9 @@ from erislite.network.firewall import (
     detect_firewall_backend,
 )
 from erislite.response.rapid_response import utils
+from erislite.response.rapid_response.cron_identity import (
+    cron_source_identity,
+)
 from erislite.response.rapid_response.runtime_storage import (
     _open_strict_directory,
     _verify_directory_identity,
@@ -251,12 +254,19 @@ def build_action_plan(procs, conns, users, crons) -> List[Dict[str, Any]]:
             }
         )
 
-    for path in crons:
+    for finding in crons:
+        path = finding["path"]
+
         actions.append(
             {
                 "type": "remove_cron",
                 "label": f"Quarantine world-writable cron file: {path}",
-                "data": {"path": path},
+                "data": {
+                    "path": path,
+                    "identity": list(finding["identity"]),
+                    "sha256": finding["sha256"],
+                    "parent_identity": list(finding["parent_identity"]),
+                },
                 "undo": None,
             }
         )
@@ -639,18 +649,8 @@ def _is_cron_path(path: str) -> bool:
 
 
 def _cron_source_identity(info: os.stat_result) -> Tuple[int, ...]:
-    """Capture security-relevant metadata for a cron source file."""
-    return (
-        info.st_dev,
-        info.st_ino,
-        info.st_mode,
-        info.st_uid,
-        info.st_gid,
-        info.st_nlink,
-        info.st_size,
-        info.st_mtime_ns,
-        info.st_ctime_ns,
-    )
+    """Return the shared cron source identity."""
+    return cron_source_identity(info)
 
 
 def _validate_cron_source(
@@ -705,6 +705,37 @@ def _verify_cron_content(
         raise UnsafePathError(f"Cron source contents changed during quarantine: {path}")
 
 
+def _validate_cron_action_identity(
+    data: Dict[str, Any],
+) -> None:
+    """Require a valid source identity captured during triage."""
+
+    identity = data.get("identity")
+    parent_identity = data.get("parent_identity")
+    digest = data.get("sha256")
+
+    if (
+        not isinstance(identity, list)
+        or len(identity) != 9
+        or any(type(value) is not int for value in identity)
+    ):
+        raise UnsafePathError("Missing or invalid cron source identity")
+
+    if (
+        not isinstance(parent_identity, list)
+        or len(parent_identity) != 2
+        or any(type(value) is not int for value in parent_identity)
+    ):
+        raise UnsafePathError("Missing or invalid cron parent identity")
+
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+    ):
+        raise UnsafePathError("Missing or invalid cron source digest")
+
+
 def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     path = data["path"]
 
@@ -717,12 +748,22 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     source_fd = None
 
     try:
+        _validate_cron_action_identity(data)
+
         source = Path(path)
 
         if not source.is_absolute() or ".." in source.parts:
             raise UnsafePathError(f"Invalid cron source path: {path}")
 
         parent_fd = _open_strict_directory(source.parent)
+
+        parent_info = os.fstat(parent_fd)
+
+        if [
+            parent_info.st_dev,
+            parent_info.st_ino,
+        ] != data["parent_identity"]:
+            raise UnsafePathError(f"Cron parent directory changed since triage: {path}")
 
         # Inspect the directory entry without following symlinks.
         initial = os.stat(
@@ -743,6 +784,9 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         info = os.fstat(source_fd)
 
         _validate_cron_source(info, path)
+
+        if list(_cron_source_identity(info)) != data["identity"]:
+            raise UnsafePathError(f"Cron source identity changed since triage: {path}")
 
         if _cron_source_identity(initial) != _cron_source_identity(info):
             raise UnsafePathError(f"Cron source changed before reading: {path}")
@@ -775,6 +819,9 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
         digest = hashlib.sha256(content).hexdigest()
 
+        if digest != data["sha256"]:
+            raise UnsafePathError(f"Cron source contents changed since triage: {path}")
+
         quarantine = Path(utils.QUARANTINE_DIR) / (
             f"{path.strip('/').replace('/', '_')}.{secrets.token_hex(16)}"
         )
@@ -794,8 +841,6 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
             "sha256": digest,
         }
 
-        # Preserve the source and recovery metadata before removal.
-        write_private_bytes(quarantine, content)
         # Preserve the source and recovery metadata before removal.
         write_private_bytes(quarantine, content)
         write_private_json(manifest, recovery)
