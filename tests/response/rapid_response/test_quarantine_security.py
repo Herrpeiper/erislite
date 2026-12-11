@@ -506,3 +506,171 @@ def test_quarantine_rejects_source_modified_during_read(
 
     # Validation must fail before publishing recovery artifacts.
     assert list(quarantine.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "phase",
+    [
+        "initial_read",
+        "backup_publication",
+        "manifest_publication",
+        "unchanged",
+    ],
+)
+def test_quarantine_content_integrity_with_stable_metadata(
+    tmp_path,
+    monkeypatch,
+    phase,
+):
+    """Verify content integrity independently of filesystem timestamps."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+
+    original = b"# original cron job\n"
+    modified = b"# modified cron job\n"
+
+    assert len(original) == len(modified)
+
+    source.write_bytes(original)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    original_identity = actions._cron_source_identity
+
+    # Hold modification and change timestamps constant while
+    # preserving all other source identity attributes.
+    def stable_identity(info):
+        identity = original_identity(info)
+        return identity[:-2] + (0, 0)
+
+    monkeypatch.setattr(
+        actions,
+        "_cron_source_identity",
+        stable_identity,
+    )
+
+    original_fdopen = os.fdopen
+    original_backup = actions.write_private_bytes
+    original_manifest = actions.write_private_json
+
+    mutations = []
+
+    def modify_source():
+        source.write_bytes(modified)
+        mutations.append(phase)
+
+    class ModifyingReader:
+        def __init__(self, file):
+            self.file = file
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            self.file.close()
+
+        def read(self, size=-1):
+            content = self.file.read(size)
+
+            if not mutations:
+                modify_source()
+
+            return content
+
+    def modifying_fdopen(fd, mode="r", *args, **kwargs):
+        file = original_fdopen(fd, mode, *args, **kwargs)
+
+        if mode == "rb":
+            return ModifyingReader(file)
+
+        return file
+
+    def modifying_backup(path, *args, **kwargs):
+        result = original_backup(path, *args, **kwargs)
+
+        # Inject only during the initial backup publication.
+        if not mutations and not str(path).endswith(".recovery.json"):
+            modify_source()
+
+        return result
+
+    def modifying_manifest(*args, **kwargs):
+        result = original_manifest(*args, **kwargs)
+        modify_source()
+        return result
+
+    if phase == "initial_read":
+        monkeypatch.setattr(
+            actions.os,
+            "fdopen",
+            modifying_fdopen,
+        )
+
+    elif phase == "backup_publication":
+        monkeypatch.setattr(
+            actions,
+            "write_private_bytes",
+            modifying_backup,
+        )
+
+    elif phase == "manifest_publication":
+        monkeypatch.setattr(
+            actions,
+            "write_private_json",
+            modifying_manifest,
+        )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": {"path": str(source)},
+        },
+        log,
+    )
+
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    if phase == "unchanged":
+        assert mutations == []
+        assert success is True
+        assert not source.exists()
+        assert log[0]["status"] == "succeeded"
+        assert log[0]["undo"] is not None
+        assert len(backups) == 1
+        assert backups[0].read_bytes() == original
+        return
+
+    assert mutations == [phase]
+    assert success is False
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+    assert "contents changed" in log[0]["result"].lower()
+
+    assert source.exists()
+    assert source.read_bytes() == modified
+
+    if phase == "initial_read":
+        assert list(quarantine.iterdir()) == []
+
+    else:
+        assert len(backups) == 1
+        assert backups[0].read_bytes() == original
