@@ -50,7 +50,6 @@ PROTECTED_SHELLS = {
 # Operator and process identity
 # ---------------------------------------------------------------------------
 
-
 def operator_identity() -> Tuple[Set[str], Set[int]]:
     """Return the usernames and UIDs of the person running ErisLITE.
 
@@ -184,7 +183,6 @@ def _process_service_safety(pid: int) -> Tuple[bool, str]:
 # Action plan
 # ---------------------------------------------------------------------------
 
-
 def build_action_plan(procs, conns, users, crons) -> List[Dict[str, Any]]:
     actions = []
     planned_pids = set()
@@ -262,7 +260,6 @@ def build_action_plan(procs, conns, users, crons) -> List[Dict[str, Any]]:
 # kill_process
 # ---------------------------------------------------------------------------
 
-
 def _kill_process(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     pid = data["pid"]
 
@@ -305,7 +302,6 @@ def _kill_process(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 # block_ip
 # ---------------------------------------------------------------------------
-
 
 def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
@@ -388,7 +384,6 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 # lock_user
 # ---------------------------------------------------------------------------
-
 
 def _service_account_safety(uid: int) -> Tuple[bool, str]:
     """Refuse containment when a UID owns a running service process.
@@ -625,7 +620,6 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 # remove_cron
 # ---------------------------------------------------------------------------
-
 
 def _is_cron_path(path: str) -> bool:
     parent = os.path.dirname(os.path.abspath(path))

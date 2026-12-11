@@ -1,20 +1,17 @@
-"""
-ErisLITE header updater.
+"""Preview, apply, or check ErisLITE source headers without importing the package."""
 
-Updates the standard source header in current ErisLITE Python modules.
-
-Run from the repository root:
-
-    python3 update_headers.py
-"""
-
+import argparse
+import ast
+import datetime
+import difflib
+import io
+import os
 import re
+import stat
+import tempfile
+import textwrap
+import tokenize
 from pathlib import Path
-
-from erislite.version import VERSION
-
-TODAY = "2026-10-14"
-
 
 FILES = [
     (
@@ -366,112 +363,179 @@ FILES = [
     ),
 ]
 
-
-HEADER_PATTERN = re.compile(
-    r"\A"
-    r"(?:# Project:.*\n)?"
-    r"(?:# Module:.*\n)?"
-    r"(?:# Author:.*\n)?"
-    r"(?:# Version:.*\n)?"
-    r"(?:# License:.*\n)?"
-    r"(?:# Created:.*\n)?"
-    r"(?:# Last Updated:.*\n)?"
-    r"(?:# Description:.*\n)?"
-)
+DESCRIPTIONS = {path: description for path, _, description in FILES}
+ROOT = Path(__file__).resolve().parent
+RULE = "# " + "-" * 75
+FIELDS = ("Project", "Module", "Author", "License", "Created", "Last Updated", "Description")
+FIELD = re.compile(r"^# (Project|Module|Author|Version|License|Created|Last Updated|Description):\s*(.*?)\s*$")
+SEPARATOR = re.compile(r"^#\s*-{10,}\s*$")
+CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
+CONTINUATION = re.compile(r"^# {2,}(\S.*)$")
 
 
-CREATED_PATTERN = re.compile(r"^# Created: (.+)$", re.MULTILINE)
+def split_header(source):
+    """Return preamble, recognized metadata, and untouched source body."""
+    lines = source.splitlines(keepends=True)
+    start = 0
+    if lines and lines[0].startswith("#!"):
+        start = 1
+    # A coding declaration is valid on line two only after a comment/blank.
+    for i in range(min(2, len(lines))):
+        if CODING.match(lines[i]) and (i == 0 or not lines[0].strip() or lines[0].lstrip().startswith("#")):
+            start = max(start, i + 1)
+    prefix = "".join(lines[:start])
+    pos = start
+    if pos < len(lines) and SEPARATOR.fullmatch(lines[pos].rstrip("\r\n")):
+        pos += 1
+    if pos >= len(lines) or not re.match(r"^# Project:\s*ErisLITE\s*$", lines[pos]):
+        return prefix, {}, "".join(lines[start:])
+    fields = {}
+    last = None
+    while pos < len(lines):
+        line = lines[pos].rstrip("\r\n")
+        match = FIELD.fullmatch(line)
+        if match:
+            last, value = match.groups()
+            if last in fields:
+                raise ValueError(f"Duplicate header field: {last}")
+            fields[last] = value
+        elif last == "Description" and (match := CONTINUATION.fullmatch(line)):
+            fields[last] += " " + match.group(1)
+        else:
+            break
+        pos += 1
+    if pos < len(lines) and SEPARATOR.fullmatch(lines[pos].rstrip("\r\n")):
+        pos += 1
+    if pos < len(lines) and not lines[pos].strip():
+        pos += 1
+    return prefix, fields, "".join(lines[pos:])
 
 
-def make_header(module_name: str, description: str, created: str = "2025-06-01") -> str:
-    return (
-        "# Project: ErisLITE\n"
-        f"# Module: {module_name}\n"
-        "# Author: Liam Piper-Brandon\n"
-        f"# Version: {VERSION}\n"
-        "# License: MIT\n"
-        f"# Created: {created}\n"
-        f"# Last Updated: {TODAY}\n"
-        f"# Description: {description}\n"
-    )
+def render_header(fields, newline):
+    lines = [RULE]
+    for key in FIELDS:
+        prefix = f"# {key + ':':<14}"
+        if key == "Description":
+            lines.extend(textwrap.wrap(fields[key], width=79, initial_indent=prefix,
+                                       subsequent_indent="# " + " " * 14,
+                                       break_long_words=False, break_on_hyphens=False))
+        else:
+            lines.append(prefix + fields[key])
+    lines.append(RULE)
+    return newline.join(lines) + newline * 2
 
 
-def update_file(
-    path: Path,
-    module_name: str,
-    description: str,
-) -> bool:
-    content = path.read_text(encoding="utf-8")
-
-    # Keep each file's real creation date instead of resetting it.
-    created_match = CREATED_PATTERN.search(content[:500])
-
-    new_header = make_header(
-        module_name,
-        description,
-        created_match.group(1).strip() if created_match else TODAY,
-    )
-
-    # Preserve shebang if present.
-    shebang = ""
-
-    if content.startswith("#!"):
-        newline = content.find("\n")
-
-        if newline != -1:
-            shebang = content[: newline + 1]
-            content = content[newline + 1 :]
-
-    # Preserve __future__ import before normal imports but place
-    # the project header ahead of it.
-    content = HEADER_PATTERN.sub(
-        "",
-        content,
-        count=1,
-    )
-
-    content = content.lstrip("\n")
-
-    updated_content = shebang + new_header + "\n" + content
-
-    path.write_text(
-        updated_content,
-        encoding="utf-8",
-    )
-
-    return True
+def propose(source, relative, today):
+    prefix, old, body = split_header(source)
+    newline = "\r\n" if "\r\n" in source else "\n"
+    if prefix and not prefix.endswith("\n"):
+        prefix += newline
+    description = old.get("Description") or DESCRIPTIONS.get(relative)
+    if not description:
+        doc = ast.get_docstring(ast.parse(source))
+        if doc:
+            description = " ".join(doc.split("\n\n", 1)[0].split())
+    if not description:
+        raise ValueError("Missing description; add a reviewed registry entry")
+    # Missing historical metadata is explicit, rather than guessed.
+    fields = {
+        "Project": "ErisLITE",
+        "Module": Path(relative).name,
+        "Author": old.get("Author") or "Unknown",
+        "License": old.get("License") or "MIT",
+        "Created": old.get("Created") or "Unknown",
+        "Last Updated": old.get("Last Updated") or today,
+        "Description": " ".join(description.split()),
+    }
+    proposed = prefix + render_header(fields, newline) + body
+    if proposed != source:
+        fields["Last Updated"] = today
+        proposed = prefix + render_header(fields, newline) + body
+    # Comments must not change Python syntax or the module docstring.
+    if ast.dump(ast.parse(source)) != ast.dump(ast.parse(proposed)):
+        raise ValueError("Header rewrite changed the Python AST")
+    return proposed
 
 
-def main() -> None:
-    updated = []
-    skipped = []
-
-    for rel_path, module_name, description in FILES:
-        path = Path(rel_path)
-
-        if not path.exists():
-            skipped.append(rel_path)
+def discover(root, include_tests):
+    for name in ("main.py", "update_headers.py"):
+        path = root / name
+        if path.is_file() and not path.is_symlink():
+            yield path
+    for name in (("erislite", "tests") if include_tests else ("erislite",)):
+        base = root / name
+        if not base.is_dir() or base.is_symlink():
             continue
+        for directory, dirs, files in os.walk(base, followlinks=False):
+            parent = Path(directory)
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in {"__pycache__", "build", "dist", "venv", "node_modules"} and not (parent / d).is_symlink())
+            for name in sorted(files):
+                path = parent / name
+                if path.suffix == ".py" and path.is_file() and not path.is_symlink():
+                    yield path
 
-        update_file(
-            path,
-            module_name,
-            description,
-        )
 
-        updated.append(rel_path)
+def atomic_write(path, original, updated):
+    if path.is_symlink() or path.read_bytes() != original:
+        raise ValueError("File changed since inspection")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+            temp = Path(handle.name)
+            handle.write(updated)
+            os.fchmod(handle.fileno(), mode)
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
-    print(f"\nUpdated {len(updated)} file(s):")
 
-    for path in updated:
-        print(f"  ✓ {path}")
-
-    if skipped:
-        print(f"\nSkipped {len(skipped)} file(s) (not found):")
-
-        for path in skipped:
-            print(f"  - {path}")
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--apply", action="store_true", help="Write proposed headers")
+    modes.add_argument("--check", action="store_true", help="Exit nonzero for noncompliant headers")
+    parser.add_argument("--include-tests", action="store_true")
+    parser.add_argument("--diff", action="store_true", help="Show unified diffs")
+    args = parser.parse_args()
+    today = datetime.date.today().isoformat()
+    changes = []
+    issues = []
+    unchanged = 0
+    for path in discover(ROOT, args.include_tests):
+        relative = path.relative_to(ROOT).as_posix()
+        try:
+            raw = path.read_bytes()
+            encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+            source = raw.decode(encoding)
+            updated = propose(source, relative, today)
+            if updated == source:
+                unchanged += 1
+                continue
+            changes.append((path, raw, updated.encode(encoding)))
+            print(f"CHANGE {relative}")
+            if args.diff:
+                print("".join(difflib.unified_diff(source.splitlines(keepends=True), updated.splitlines(keepends=True), fromfile=relative, tofile=relative)), end="")
+        except (OSError, ValueError, SyntaxError, UnicodeError) as exc:
+            issues.append(relative)
+            print(f"REVIEW {relative}: {exc}")
+    print(f"\n{len(changes)} proposed, {unchanged} unchanged, {len(issues)} need review")
+    if args.apply:
+        if issues:
+            print("No changes written: resolve review items first.")
+            return 1
+        for path, raw, updated in changes:
+            try:
+                atomic_write(path, raw, updated)
+            except (OSError, ValueError) as exc:
+                print(f"Apply stopped at {path}: {exc}; earlier writes may have succeeded.")
+                return 1
+        print(f"Applied {len(changes)} header changes.")
+    elif not args.check:
+        print("Preview only; use --apply to write changes.")
+    return int(bool(issues or (args.check and changes)))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
