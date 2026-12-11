@@ -149,3 +149,360 @@ def test_quarantine_creation_size_boundary(tmp_path, monkeypatch, extra_bytes):
         assert backup.read_bytes() == content
         assert backup.stat().st_mode & 0o777 == 0o600
         assert log[0]["undo"]["sha256"] == (hashlib.sha256(content).hexdigest())
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "content_modified",
+        "permissions_modified",
+        "source_replaced",
+        "symlink_replacement",
+        "source_deleted",
+        "hardlink_added",
+    ],
+)
+def test_quarantine_rejects_concurrent_source_changes(
+    tmp_path,
+    monkeypatch,
+    condition,
+):
+    """Refuse removal when the cron source changes during quarantine."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    original = b"# original cron job\n"
+
+    source.write_bytes(original)
+    source.chmod(0o666)
+
+    target = tmp_path / "protected"
+    target.write_bytes(b"protected content\n")
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    original_write = actions.write_private_json
+
+    def modify_source(path, data):
+        result = original_write(path, data)
+
+        if condition == "content_modified":
+            source.write_bytes(b"# modified cron job\n")
+
+        elif condition == "permissions_modified":
+            source.chmod(0o644)
+
+        elif condition == "source_replaced":
+            source.rename(cron_dir / "original")
+            source.write_bytes(b"# replacement cron job\n")
+
+        elif condition == "symlink_replacement":
+            source.unlink()
+            source.symlink_to(target)
+
+        elif condition == "source_deleted":
+            source.unlink()
+
+        elif condition == "hardlink_added":
+            os.link(source, tmp_path / "second_link")
+
+        return result
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        modify_source,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": {"path": str(source)},
+        },
+        log,
+    )
+
+    assert success is False
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+
+    # Recovery artifacts must preserve the original contents.
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+    # No unrelated file should be modified.
+    assert target.read_bytes() == b"protected content\n"
+
+    if condition == "source_deleted":
+        assert not source.exists()
+
+    elif condition == "symlink_replacement":
+        assert source.is_symlink()
+        assert source.resolve() == target
+
+    elif condition == "source_replaced":
+        assert source.read_bytes() == b"# replacement cron job\n"
+        assert (cron_dir / "original").read_bytes() == original
+
+    elif condition == "content_modified":
+        assert source.read_bytes() == b"# modified cron job\n"
+
+    elif condition == "permissions_modified":
+        assert source.exists()
+        assert source.stat().st_mode & 0o777 == 0o644
+
+    elif condition == "hardlink_added":
+        assert source.exists()
+        assert source.stat().st_nlink == 2
+
+
+def test_quarantine_rejects_parent_directory_replacement(
+    tmp_path,
+    monkeypatch,
+):
+    """Refuse removal when the cron directory identity changes."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    displaced = tmp_path / "displaced_cron"
+
+    source = cron_dir / "job"
+    original = b"# original cron job\n"
+    replacement = b"# replacement cron job\n"
+
+    source.write_bytes(original)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    original_write = actions.write_private_json
+
+    def replace_parent(path, data):
+        result = original_write(path, data)
+
+        cron_dir.rename(displaced)
+        cron_dir.mkdir(mode=0o700)
+        source.write_bytes(replacement)
+
+        return result
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        replace_parent,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": {"path": str(source)},
+        },
+        log,
+    )
+
+    assert success is False
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+
+    # Neither the original nor replacement should be removed.
+    assert (displaced / "job").read_bytes() == original
+    assert source.read_bytes() == replacement
+
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "symlink",
+        "directory",
+        "fifo",
+        "hardlink",
+    ],
+)
+def test_quarantine_rejects_unsafe_source_type(
+    tmp_path,
+    monkeypatch,
+    condition,
+):
+    """Reject unsupported source types before creating a backup."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+
+    target = tmp_path / "protected"
+    target.write_bytes(b"protected content\n")
+
+    if condition == "symlink":
+        source.symlink_to(target)
+
+    elif condition == "directory":
+        source.mkdir()
+
+    elif condition == "fifo":
+        os.mkfifo(source)
+
+    elif condition == "hardlink":
+        os.link(target, source)
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": {"path": str(source)},
+        },
+        log,
+    )
+
+    assert success is False
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+
+    assert os.path.lexists(source)
+    assert target.read_bytes() == b"protected content\n"
+    assert list(quarantine.iterdir()) == []
+
+
+def test_quarantine_rejects_source_modified_during_read(
+    tmp_path,
+    monkeypatch,
+):
+    """Reject a source modified while its contents are being acquired."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+
+    original = b"# original cron job\n"
+    modified = b"# modified cron job\n"
+
+    source.write_bytes(original)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    original_fdopen = os.fdopen
+
+    class ModifyingReader:
+        def __init__(self, file):
+            self.file = file
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            self.file.close()
+
+        def read(self, size=-1):
+            content = self.file.read(size)
+
+            # Simulate a concurrent write before returning the data.
+            source.write_bytes(modified)
+
+            return content
+
+    def modifying_fdopen(fd, mode, *args, **kwargs):
+        file = original_fdopen(fd, mode, *args, **kwargs)
+
+        if mode == "rb":
+            return ModifyingReader(file)
+
+        return file
+
+    monkeypatch.setattr(
+        actions.os,
+        "fdopen",
+        modifying_fdopen,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": {"path": str(source)},
+        },
+        log,
+    )
+
+    assert success is False
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+    assert "changed" in log[0]["result"].lower()
+
+    # Preserve the modified source.
+    assert source.exists()
+    assert source.read_bytes() == modified
+
+    # Validation must fail before publishing recovery artifacts.
+    assert list(quarantine.iterdir()) == []

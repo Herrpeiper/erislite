@@ -14,6 +14,7 @@ import hashlib
 import os
 import pwd
 import secrets
+import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -25,6 +26,10 @@ from erislite.network.firewall import (
     detect_firewall_backend,
 )
 from erislite.response.rapid_response import utils
+from erislite.response.rapid_response.runtime_storage import (
+    _open_strict_directory,
+    _verify_directory_identity,
+)
 from erislite.response.rapid_response.triage import (
     CRON_DIRS,
     _login_uid_min,
@@ -33,7 +38,7 @@ from erislite.response.rapid_response.triage import (
 )
 from erislite.response.rapid_response.utils import have, now, run_cmd
 from erislite.security.safe_io import (
-    read_regular_bytes,
+    UnsafePathError,
     write_private_bytes,
     write_private_json,
 )
@@ -633,6 +638,73 @@ def _is_cron_path(path: str) -> bool:
     return parent in CRON_DIRS
 
 
+def _cron_source_identity(info: os.stat_result) -> Tuple[int, ...]:
+    """Capture security-relevant metadata for a cron source file."""
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_uid,
+        info.st_gid,
+        info.st_nlink,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
+def _validate_cron_source(
+    info: os.stat_result,
+    path: str,
+) -> None:
+    """Reject unsupported cron source files."""
+    if not stat.S_ISREG(info.st_mode):
+        raise UnsafePathError(f"Refusing non-regular cron source: {path}")
+
+    if info.st_nlink != 1:
+        raise UnsafePathError(f"Unexpected hard-link count for cron source: {path}")
+
+    if info.st_size > utils.MAX_QUARANTINE_BACKUP_BYTES:
+        raise UnsafePathError(f"Cron source exceeds quarantine size limit: {path}")
+
+
+def _verify_cron_source(
+    source_fd: int,
+    parent_fd: int,
+    name: str,
+    expected: os.stat_result,
+) -> None:
+    """Reject changes to the opened source or its directory entry."""
+    current = os.fstat(source_fd)
+
+    named = os.stat(
+        name,
+        dir_fd=parent_fd,
+        follow_symlinks=False,
+    )
+
+    identity = _cron_source_identity(expected)
+
+    if _cron_source_identity(current) != identity or _cron_source_identity(named) != identity:
+        raise UnsafePathError(f"Cron source changed during quarantine: {name}")
+
+
+def _verify_cron_content(
+    source_fd: int,
+    expected: bytes,
+    path: str,
+) -> None:
+    """Reject changes to source contents even when metadata is unchanged."""
+
+    os.lseek(source_fd, 0, os.SEEK_SET)
+
+    with os.fdopen(os.dup(source_fd), "rb") as file:
+        current = file.read(utils.MAX_QUARANTINE_BACKUP_BYTES + 1)
+
+    if current != expected:
+        raise UnsafePathError(f"Cron source contents changed during quarantine: {path}")
+
+
 def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     path = data["path"]
 
@@ -641,12 +713,66 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         console.print(f"[red]Refused to remove {path}: not a cron directory entry[/]")
         return False
 
+    parent_fd = None
+    source_fd = None
+
     try:
-        info = os.lstat(path)
-        content = read_regular_bytes(
-            path,
-            max_bytes=utils.MAX_QUARANTINE_BACKUP_BYTES,
+        source = Path(path)
+
+        if not source.is_absolute() or ".." in source.parts:
+            raise UnsafePathError(f"Invalid cron source path: {path}")
+
+        parent_fd = _open_strict_directory(source.parent)
+
+        # Inspect the directory entry without following symlinks.
+        initial = os.stat(
+            source.name,
+            dir_fd=parent_fd,
+            follow_symlinks=False,
         )
+
+        _validate_cron_source(initial, path)
+
+        # Open the source relative to the retained parent descriptor.
+        source_fd = os.open(
+            source.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+            dir_fd=parent_fd,
+        )
+
+        info = os.fstat(source_fd)
+
+        _validate_cron_source(info, path)
+
+        if _cron_source_identity(initial) != _cron_source_identity(info):
+            raise UnsafePathError(f"Cron source changed before reading: {path}")
+
+        # Keep the original descriptor open throughout quarantine.
+        with os.fdopen(os.dup(source_fd), "rb") as file:
+            content = file.read(utils.MAX_QUARANTINE_BACKUP_BYTES + 1)
+
+        if len(content) > utils.MAX_QUARANTINE_BACKUP_BYTES:
+            raise UnsafePathError(f"Cron source exceeds quarantine size limit: {path}")
+
+        if len(content) != info.st_size:
+            raise UnsafePathError(f"Cron source size changed during reading: {path}")
+
+        _verify_cron_source(
+            source_fd,
+            parent_fd,
+            source.name,
+            info,
+        )
+
+        _verify_cron_content(source_fd, content, path)
+
+        _verify_cron_source(
+            source_fd,
+            parent_fd,
+            source.name,
+            info,
+        )
+
         digest = hashlib.sha256(content).hexdigest()
 
         quarantine = Path(utils.QUARANTINE_DIR) / (
@@ -668,20 +794,41 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
             "sha256": digest,
         }
 
-        # Preserve the file before attempting its removal.
+        # Preserve the source and recovery metadata before removal.
         write_private_bytes(quarantine, content)
-
-        # Persist recovery metadata before deleting the source.
-        # A prepared manifest does not prove deletion succeeded.
+        # Preserve the source and recovery metadata before removal.
+        write_private_bytes(quarantine, content)
         write_private_json(manifest, recovery)
 
-        # Only remove the original after both writes succeed.
-        os.remove(path)
+        # Revalidate contents after recovery artifacts are published.
+        _verify_cron_content(source_fd, content, path)
 
-    except OSError as exc:
+        # Reject parent directory replacement.
+        _verify_directory_identity(source.parent, parent_fd)
+
+        # Reject source substitution or metadata modification.
+        _verify_cron_source(
+            source_fd,
+            parent_fd,
+            source.name,
+            info,
+        )
+
+        # Remove relative to the retained directory descriptor.
+        # The final identity check and unlink are not atomic.
+        os.unlink(source.name, dir_fd=parent_fd)
+
+    except (OSError, ValueError) as exc:
         entry["result"] = f"Failed: {exc}"
         console.print(f"[red]Failed to remove {path}: {exc}[/]")
         return False
+
+    finally:
+        if source_fd is not None:
+            os.close(source_fd)
+
+        if parent_fd is not None:
+            os.close(parent_fd)
 
     entry["result"] = (
         f"Removed {path} (quarantined copy: {quarantine}; recovery manifest: {manifest})"
