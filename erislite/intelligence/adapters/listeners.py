@@ -1,8 +1,12 @@
-# Project: ErisLITE
-# Module: listeners.py
-# Version: 1.6.0
-# License: MIT
-# Description: Listener observations to intelligence findings.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       listeners.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Listener observations to intelligence findings.
+# ---------------------------------------------------------------------------
 
 from typing import Iterable, List, Tuple
 

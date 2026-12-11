@@ -1,11 +1,12 @@
-# Project: ErisLITE
-# Module: command_resolver.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: Trusted command resolution and executable path validation.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       command_resolver.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Trusted command resolution and executable path validation.
+# ---------------------------------------------------------------------------
 
 """Trusted system-command resolution for ErisLITE."""
 

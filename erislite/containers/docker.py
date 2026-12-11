@@ -1,11 +1,13 @@
-# Project: ErisLITE
-# Module: docker.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: Docker security check: privileged containers and risky host exposure.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       docker.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Docker security check: privileged containers and risky host
+#               exposure.
+# ---------------------------------------------------------------------------
 
 import json
 import subprocess

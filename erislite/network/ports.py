@@ -1,11 +1,12 @@
-# Project: ErisLITE
-# Module: ports.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: TCP port scanner with service identification and reporting.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       ports.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  TCP port scanner with service identification and reporting.
+# ---------------------------------------------------------------------------
 
 import socket
 

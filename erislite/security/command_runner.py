@@ -1,11 +1,12 @@
-# Project: ErisLITE
-# Module: command_runner.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2026-10-09
-# Last Updated: 2026-10-14
-# Description: Shared command execution helper for ErisLITE modules.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       command_runner.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2026-10-09
+# Last Updated: 2026-12-11
+# Description:  Shared command execution helper for ErisLITE modules.
+# ---------------------------------------------------------------------------
 
 import subprocess
 from typing import Optional, Sequence

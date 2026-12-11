@@ -1,11 +1,13 @@
-# Project: ErisLITE
-# Module: viewer.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: Threat sweep log viewer for browsing and inspecting saved sweep results.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       viewer.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Threat sweep log viewer for browsing and inspecting saved sweep
+#               results.
+# ---------------------------------------------------------------------------
 
 import json
 

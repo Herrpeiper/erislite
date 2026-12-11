@@ -1,11 +1,13 @@
-# Project: ErisLITE
-# Module: install_check.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2026-10-12
-# Last Updated: 2026-10-14
-# Description: Validates install-tree ownership and permissions before privileged use.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       install_check.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2026-10-12
+# Last Updated: 2026-12-11
+# Description:  Validates install-tree ownership and permissions before
+#               privileged use.
+# ---------------------------------------------------------------------------
 
 """
 Install tree ownership check.

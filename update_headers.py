@@ -1,3 +1,14 @@
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       update_headers.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Preview, apply, or check ErisLITE source headers without
+#               importing the package.
+# ---------------------------------------------------------------------------
+
 """Preview, apply, or check ErisLITE source headers without importing the package."""
 
 import argparse
@@ -364,10 +375,73 @@ FILES = [
 ]
 
 DESCRIPTIONS = {path: description for path, _, description in FILES}
+
+# ---------------------------------------------------------------------------
+# Package initializer descriptions
+# ---------------------------------------------------------------------------
+
+DESCRIPTIONS.update(
+    {
+        "erislite/__init__.py": ("Root package initializer for ErisLITE."),
+        "erislite/accounts/__init__.py": (
+            "Package initializer for account and authentication inspection."
+        ),
+        "erislite/containers/__init__.py": (
+            "Package initializer for container security inspection."
+        ),
+        "erislite/deception/__init__.py": (
+            "Package initializer for deception and defensive monitoring."
+        ),
+        "erislite/deception/odyssey/__init__.py": (
+            "Package initializer for Odyssey Lite deception capabilities."
+        ),
+        "erislite/intelligence/__init__.py": (
+            "Package initializer for threat intelligence and evidence handling."
+        ),
+        "erislite/intelligence/adapters/__init__.py": (
+            "Package initializer for structured intelligence adapters."
+        ),
+        "erislite/network/__init__.py": (
+            "Package initializer for network discovery and security inspection."
+        ),
+        "erislite/persistence/__init__.py": (
+            "Package initializer for persistence and privilege anomaly inspection."
+        ),
+        "erislite/response/__init__.py": (
+            "Package initializer for incident response and analyst guidance."
+        ),
+        "erislite/response/rapid_response/__init__.py": (
+            "Package initializer for Rapid Response and remediation workflows."
+        ),
+        "erislite/security/__init__.py": (
+            "Package initializer for shared application security utilities."
+        ),
+        "erislite/sweep/__init__.py": (
+            "Package initializer for threat sweeps and security monitoring."
+        ),
+        "erislite/system/__init__.py": (
+            "Package initializer for host security and system inspection."
+        ),
+        "erislite/ui/__init__.py": (
+            "Package initializer for the ErisLITE terminal user interface."
+        ),
+        "erislite/ui/menus/__init__.py": (
+            "Package initializer for interactive command-line menus."
+        ),
+        "erislite/vulnerability/__init__.py": (
+            "Package initializer for vulnerability assessment and CVE utilities."
+        ),
+    }
+)
+
+
 ROOT = Path(__file__).resolve().parent
 RULE = "# " + "-" * 75
+DEFAULT_AUTHOR = "Liam Piper-Brandon"
 FIELDS = ("Project", "Module", "Author", "License", "Created", "Last Updated", "Description")
-FIELD = re.compile(r"^# (Project|Module|Author|Version|License|Created|Last Updated|Description):\s*(.*?)\s*$")
+FIELD = re.compile(
+    r"^# (Project|Module|Author|Version|License|Created|Last Updated|Description):\s*(.*?)\s*$"
+)
 SEPARATOR = re.compile(r"^#\s*-{10,}\s*$")
 CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
 CONTINUATION = re.compile(r"^# {2,}(\S.*)$")
@@ -381,7 +455,9 @@ def split_header(source):
         start = 1
     # A coding declaration is valid on line two only after a comment/blank.
     for i in range(min(2, len(lines))):
-        if CODING.match(lines[i]) and (i == 0 or not lines[0].strip() or lines[0].lstrip().startswith("#")):
+        if CODING.match(lines[i]) and (
+            i == 0 or not lines[0].strip() or lines[0].lstrip().startswith("#")
+        ):
             start = max(start, i + 1)
     prefix = "".join(lines[:start])
     pos = start
@@ -416,9 +492,16 @@ def render_header(fields, newline):
     for key in FIELDS:
         prefix = f"# {key + ':':<14}"
         if key == "Description":
-            lines.extend(textwrap.wrap(fields[key], width=79, initial_indent=prefix,
-                                       subsequent_indent="# " + " " * 14,
-                                       break_long_words=False, break_on_hyphens=False))
+            lines.extend(
+                textwrap.wrap(
+                    fields[key],
+                    width=79,
+                    initial_indent=prefix,
+                    subsequent_indent="# " + " " * 14,
+                    break_long_words=False,
+                    break_on_hyphens=False,
+                )
+            )
         else:
             lines.append(prefix + fields[key])
     lines.append(RULE)
@@ -426,34 +509,63 @@ def render_header(fields, newline):
 
 
 def propose(source, relative, today):
+    """Generate a standardized header without altering executable code."""
+
     prefix, old, body = split_header(source)
     newline = "\r\n" if "\r\n" in source else "\n"
+
     if prefix and not prefix.endswith("\n"):
         prefix += newline
+
     description = old.get("Description") or DESCRIPTIONS.get(relative)
+
     if not description:
         doc = ast.get_docstring(ast.parse(source))
         if doc:
             description = " ".join(doc.split("\n\n", 1)[0].split())
+
     if not description:
         raise ValueError("Missing description; add a reviewed registry entry")
-    # Missing historical metadata is explicit, rather than guessed.
+
+    # Assign default authorship while preserving named contributors.
+    author = (old.get("Author") or "").strip()
+
+    if not author or author.casefold() == "unknown":
+        author = DEFAULT_AUTHOR
+
+    # Preserve historical metadata where available.
     fields = {
         "Project": "ErisLITE",
         "Module": Path(relative).name,
-        "Author": old.get("Author") or "Unknown",
+        "Author": author,
         "License": old.get("License") or "MIT",
         "Created": old.get("Created") or "Unknown",
         "Last Updated": old.get("Last Updated") or today,
         "Description": " ".join(description.split()),
     }
-    proposed = prefix + render_header(fields, newline) + body
+
+    def assemble():
+        """Render the header and preserve the source body."""
+
+        header = render_header(fields, newline)
+
+        # Header-only modules must not contain blank lines at EOF.
+        if not body.strip():
+            return prefix + header.rstrip("\r\n") + newline
+
+        return prefix + header + body
+
+    proposed = assemble()
+
+    # Update the modification date only when content changes.
     if proposed != source:
         fields["Last Updated"] = today
-        proposed = prefix + render_header(fields, newline) + body
+        proposed = assemble()
+
     # Comments must not change Python syntax or the module docstring.
     if ast.dump(ast.parse(source)) != ast.dump(ast.parse(proposed)):
         raise ValueError("Header rewrite changed the Python AST")
+
     return proposed
 
 
@@ -462,13 +574,19 @@ def discover(root, include_tests):
         path = root / name
         if path.is_file() and not path.is_symlink():
             yield path
-    for name in (("erislite", "tests") if include_tests else ("erislite",)):
+    for name in ("erislite", "tests") if include_tests else ("erislite",):
         base = root / name
         if not base.is_dir() or base.is_symlink():
             continue
         for directory, dirs, files in os.walk(base, followlinks=False):
             parent = Path(directory)
-            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in {"__pycache__", "build", "dist", "venv", "node_modules"} and not (parent / d).is_symlink())
+            dirs[:] = sorted(
+                d
+                for d in dirs
+                if not d.startswith(".")
+                and d not in {"__pycache__", "build", "dist", "venv", "node_modules"}
+                and not (parent / d).is_symlink()
+            )
             for name in sorted(files):
                 path = parent / name
                 if path.suffix == ".py" and path.is_file() and not path.is_symlink():
@@ -516,7 +634,17 @@ def main():
             changes.append((path, raw, updated.encode(encoding)))
             print(f"CHANGE {relative}")
             if args.diff:
-                print("".join(difflib.unified_diff(source.splitlines(keepends=True), updated.splitlines(keepends=True), fromfile=relative, tofile=relative)), end="")
+                print(
+                    "".join(
+                        difflib.unified_diff(
+                            source.splitlines(keepends=True),
+                            updated.splitlines(keepends=True),
+                            fromfile=relative,
+                            tofile=relative,
+                        )
+                    ),
+                    end="",
+                )
         except (OSError, ValueError, SyntaxError, UnicodeError) as exc:
             issues.append(relative)
             print(f"REVIEW {relative}: {exc}")

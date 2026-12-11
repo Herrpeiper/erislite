@@ -1,3 +1,14 @@
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       runtime_storage.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Protected Rapid Response runtime storage, separate from source
+#               code.
+# ---------------------------------------------------------------------------
+
 """Protected Rapid Response runtime storage, separate from source code.
 
 Root mode uses /var/lib/erislite/rapid_response. Existing directories are

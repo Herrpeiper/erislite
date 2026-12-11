@@ -1,11 +1,12 @@
-# Project: ErisLITE
-# Module: security_log.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: Security audit log writer for structured ErisLITE findings.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       security_log.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Security audit log writer for structured ErisLITE findings.
+# ---------------------------------------------------------------------------
 
 from __future__ import annotations  # FIX #11: enables List[str] shorthand on Python 3.9
 

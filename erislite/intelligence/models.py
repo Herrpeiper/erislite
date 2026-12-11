@@ -1,8 +1,12 @@
-# Project: ErisLITE
-# Module: models.py
-# Version: 1.6.0
-# License: MIT
-# Description: Unified security finding model.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       models.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Unified security finding model.
+# ---------------------------------------------------------------------------
 
 import hashlib
 import hmac

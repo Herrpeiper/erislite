@@ -1,12 +1,13 @@
-# Project: ErisLITE
-# Module: settings.py
-# Author: Liam Piper-Brandon
-# Version: 1.7.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-12-10
-# Description: Application-wide configuration, runtime defaults,
-#              security settings, and path definitions.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       settings.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Application-wide configuration, runtime defaults, security
+#               settings, and path definitions.
+# ---------------------------------------------------------------------------
 
 """
 Centralized application configuration for ErisLITE.
@@ -21,7 +22,6 @@ from pathlib import Path
 
 from erislite.version import VERSION
 
-
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
@@ -31,8 +31,7 @@ APP_CODE = "EL"
 APP_VERSION = VERSION
 
 APP_DESCRIPTION = (
-    "Linux security auditing, threat detection, "
-    "incident triage, and rapid response toolkit"
+    "Linux security auditing, threat detection, incident triage, and rapid response toolkit"
 )
 
 
@@ -81,6 +80,7 @@ INTEGRITY_BASELINE_FILE = INTEGRITY_DIR / "baseline.json"
 # User-specific paths
 # ---------------------------------------------------------------------------
 
+
 def _effective_home() -> Path:
     """Resolve the home directory of the effective runtime user.
 
@@ -98,16 +98,12 @@ def _effective_home() -> Path:
         home = Path(pwd.getpwuid(effective_uid).pw_dir)
     except KeyError as exc:
         if effective_uid == ROOT_UID:
-            raise RuntimeError(
-                "Unable to resolve the effective root home directory."
-            ) from exc
+            raise RuntimeError("Unable to resolve the effective root home directory.") from exc
 
         home = Path.home()
 
     if not home.is_absolute():
-        raise RuntimeError(
-            "Effective user home directory must be an absolute path."
-        )
+        raise RuntimeError("Effective user home directory must be an absolute path.")
 
     return home
 
@@ -169,6 +165,7 @@ SWEEP_PROFILES = {
 # ---------------------------------------------------------------------------
 # Runtime directory management
 # ---------------------------------------------------------------------------
+
 
 def ensure_runtime_directories() -> None:
     """Create required ErisLITE runtime directories.

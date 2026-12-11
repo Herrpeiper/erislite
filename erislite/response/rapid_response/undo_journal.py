@@ -1,3 +1,13 @@
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       undo_journal.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Durable, fail-closed replay protection for Rapid Response undo.
+# ---------------------------------------------------------------------------
+
 """Durable, fail-closed replay protection for Rapid Response undo.
 
 A response log is treated as immutable once recovery starts. A separate,

@@ -1,12 +1,13 @@
-# Project: ErisLITE
-# Module: theme.py
-# Author: Liam Piper-Brandon
-# Version: 1.7.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-12-10
-# Description: Centralized terminal theme, status indicators,
-#              and presentation constants.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       theme.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  Centralized terminal theme, status indicators, and presentation
+#               constants.
+# ---------------------------------------------------------------------------
 
 """
 Centralized ErisLITE terminal presentation definitions.
@@ -17,7 +18,6 @@ presentation constants.
 """
 
 from rich.theme import Theme
-
 
 # ---------------------------------------------------------------------------
 # Terminal theme
@@ -30,7 +30,6 @@ ERISLITE_THEME = Theme(
         "secondary": "cyan",
         "muted": "grey62",
         "dim": "grey50",
-
         # General status
         "success": "green",
         "info": "cyan",
@@ -40,7 +39,6 @@ ERISLITE_THEME = Theme(
         "error": "red",
         "unknown": "grey62",
         "unsupported": "grey62",
-
         # User interface
         "header": "bold cyan",
         "title": "bold white",
@@ -52,7 +50,6 @@ ERISLITE_THEME = Theme(
         "section.header": "bold cyan",
         "prompt": "bold cyan",
         "highlight": "bold white",
-
         # Security findings
         "finding.ok": "green",
         "finding.info": "cyan",
@@ -61,14 +58,12 @@ ERISLITE_THEME = Theme(
         "finding.critical": "bold red",
         "finding.unknown": "grey62",
         "finding.unsupported": "grey62",
-
         # Finding severity
         "severity.informational": "cyan",
         "severity.low": "blue",
         "severity.medium": "yellow",
         "severity.high": "red",
         "severity.critical": "bold red",
-
         # Inspection coverage
         "coverage.complete": "green",
         "coverage.partial": "yellow",
@@ -76,13 +71,11 @@ ERISLITE_THEME = Theme(
         "coverage.skipped": "grey62",
         "coverage.unsupported": "grey62",
         "coverage.unknown": "grey62",
-
         # Evidence presentation
         "evidence.label": "bold cyan",
         "evidence.value": "white",
         "evidence.path": "cyan",
         "evidence.command": "magenta",
-
         # Rapid Response
         "response.pending": "yellow",
         "response.running": "cyan",
@@ -189,6 +182,7 @@ STATUS_STYLES = {
 # ---------------------------------------------------------------------------
 # Status presentation helpers
 # ---------------------------------------------------------------------------
+
 
 def get_status_icon(status: str, *, ascii_only: bool = False) -> str:
     """Return the icon associated with a status."""

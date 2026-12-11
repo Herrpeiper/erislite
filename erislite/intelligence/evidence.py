@@ -1,8 +1,12 @@
-# Project: ErisLITE
-# Module: evidence.py
-# Version: 1.6.0
-# License: MIT
-# Description: Structured intelligence evidence records.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       evidence.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Structured intelligence evidence records.
+# ---------------------------------------------------------------------------
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone

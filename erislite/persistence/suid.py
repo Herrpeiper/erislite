@@ -1,11 +1,12 @@
-# Project: ErisLITE
-# Module: suid.py
-# Author: Liam Piper-Brandon
-# Version: 1.5.0
-# License: MIT
-# Created: 2025-06-01
-# Last Updated: 2026-10-14
-# Description: SUID/SGID binary scan for unexpected privileged executables.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       suid.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2025-06-01
+# Last Updated: 2026-12-11
+# Description:  SUID/SGID binary scan for unexpected privileged executables.
+# ---------------------------------------------------------------------------
 
 import os
 import stat

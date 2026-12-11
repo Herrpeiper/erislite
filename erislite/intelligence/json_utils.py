@@ -1,8 +1,12 @@
-# Project: ErisLITE
-# Module: json_utils.py
-# Version: 1.6.0
-# License: MIT
-# Description: Defensive JSON parsing for intelligence records.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       json_utils.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Defensive JSON parsing for intelligence records.
+# ---------------------------------------------------------------------------
 
 import json
 from typing import Any, List, Tuple

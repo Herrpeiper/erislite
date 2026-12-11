@@ -1,8 +1,12 @@
-# Project: ErisLITE
-# Module: export.py
-# Version: 1.6.0
-# License: MIT
-# Description: Sensitivity-aware intelligence report exports.
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       export.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      Unknown
+# Last Updated: 2026-12-11
+# Description:  Sensitivity-aware intelligence report exports.
+# ---------------------------------------------------------------------------
 
 import json
 from enum import Enum
