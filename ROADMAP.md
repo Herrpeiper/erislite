@@ -1,13 +1,13 @@
 # ErisLITE Roadmap
 
-> Project: ErisLITE — Linux Security Monitoring and Triage Toolkit  
-> Current published baseline: v1.6.0  
-> Next planned release: v1.7.0 — Competition Readiness  
-> Roadmap started: November 23, 2026  
-> Last updated: December 7, 2026  
-> Status: M2 — Critical hardening in progress; release acceptance pending.  
-> Development branch: `dev/v1.7`  
-> Recorded development checkpoint: `d90a41366f94e0a499227499b8ecd6dbc83a869e`
+> Project: ErisLITE — Linux Security Monitoring and Triage Toolkit
+> Current published baseline: v1.6.0
+> Next planned release: v1.7.0 — Competition Readiness
+> Roadmap started: November 23, 2026
+> Last updated: December 14, 2026
+> Status: M2 — Advanced hardening; operational acceptance pending. M3 preparation beginning.
+> Development branch: `dev/v1.7`
+> Recorded development checkpoint: `9e4fec2fff78fb7f0dd8c2a7c08f818ddca969cb`
 
 ## Mission
 
@@ -51,12 +51,12 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 | --- | --- | --- | --- | --- | --- |
 | EL-COMP-001 | P0 | Safe response | Competition-aware safeguards for live actions | Explicit action selection and confirmation; service-impact guardrails tested | In progress — durable replay protection implemented; live validation and remaining operator safeguards pending |
 | EL-COMP-002 | P0 | Audit durability | Stop subsequent live actions after unrecoverable response log failure | Fault-injection tests verify failure behavior and preserved records | Automated durability and recovery journal safeguards validated; operational validation and residual hardening pending |
-| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | In progress — trusted backup reads and shared size enforcement validated; source identity and interruption rehearsal pending |
+| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | Automated identity, durability, digest enforcement, manifest lifecycle, and read-only reconciliation implemented; live interruption testing pending |
 | EL-COMP-004 | P1 | Sweep workflow | Competition-focused profile using existing checks | Profile scope documented; test coverage and results validated | Pending validation and implementation |
 | EL-COMP-005 | P1 | Deception safety | Preflight checks for optional Odyssey listeners | No silent port conflicts; operator explicitly opts in | Pending validation and implementation |
 | EL-COMP-006 | P1 | Findings accuracy | Validate severity, coverage, and prioritization | Seeded test cases have expected findings; failed scans are visible | Pending dedicated scenario validation |
 | EL-COMP-007 | P1 | Deployment | Document and test clean/offline installation | Repeatable installation and launch on selected Linux targets | Pending |
-| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 984 local tests passed; CI matrix verification pending |
+| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 1,205 local tests passed, 82 skipped; CI matrix and measured coverage verification pending |
 | EL-COMP-009 | P2 | Operator handoff | Quick-start guide and concise reporting workflow | Teammate can deploy, inspect, and export evidence in rehearsal | Pending |
 | EL-COMP-010 | P2 | Performance | Benchmark quick/competition/full sweeps | Timing and resource usage recorded; bottlenecks triaged | Pending |
 
@@ -99,7 +99,8 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 
 - [x] Unique quarantine backups implemented.
 - [x] Recovery metadata written before source removal; backup and manifest failure paths tested.
-- [x] SHA-256 verification implemented for recovery records containing a digest.
+- [x] Mandatory SHA-256 digest verification for quarantine restoration.
+- [x] Legacy quarantine recovery records without valid digests refused.
 - [x] Original ownership and mode metadata recorded; world-write permission removed during restoration.
 - [x] Stage restored content before exclusive publication; existing destination and symlink refusal tested.
 - [x] Report restoration publication uncertainty; simulated failure tests added.
@@ -107,9 +108,28 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Validate quarantine backup ownership, permissions, hard-link count, and bounded reads.
 - [x] Enforce a shared 4 MiB limit during quarantine creation and restoration.
 - [x] Verify oversized cron sources remain untouched when quarantine is refused.
-- [ ] Verify cron file identity and containment preconditions immediately before removal; assess remaining race conditions.
-- [ ] Review legacy recovery records lacking digests and recovery manifest reconciliation.
+- [x] Bind cron containment actions to source identity, parent-directory identity, and SHA-256 captured during triage.
+- [x] Independently verify world-writable cron eligibility during containment.
+- [x] Revalidate source identity and contents before removal.
+- [x] Synchronize source-directory removal and preserve recovery metadata when durability is uncertain.
+- [x] Implement prepared, contained, aborted, and uncertain recovery manifest states.
+- [x] Validate initial and final recovery artifact publication failure paths.
+- [x] Implement read-only quarantine reconciliation.
+- [x] Validate manifest structure, permitted paths, artifact ownership, permissions, and backup integrity.
+- [x] Detect tested directory mutations, artifact substitution, and cross-artifact modifications.
+- [x] Integrate reconciliation into the Rapid Response operator menu.
+- [x] Keep reconciliation independent of automatic undo authorization.
+- [ ] Validate combined source-directory synchronization and manifest update failures.
 - [ ] Validate interrupted containment, restoration, and recovery evidence in isolated Linux environments.
+- [ ] Assess and document residual filesystem race conditions.
+- [ ] Complete operational acceptance review.
+
+Deferred consistency enhancements:
+
+- Filename-to-source association validation.
+- Automated correlation between recovery manifests, response audit logs, and undo journals.
+
+These deferrals do not grant additional recovery authorization.
 
 ### EL-COMP-008 — Regression testing (P1)
 
@@ -118,6 +138,13 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Exercise filesystem synchronization failure, partial execution, command timeouts, audit persistence, outcome reporting, and undo restrictions using automated tests.
 - [x] Run full local regression suite (902 passed, 78 skipped) and Ruff lint checks.
 - [x] Confirm formatting at the December 7 development checkpoint (179 files already formatted).
+- [x] Establish December 14 starting regression baseline of 1,022 passing tests.
+- [x] Add 183 passing regression cases during the December 14 development session.
+- [x] Validate 139 quarantine reconciliation engine tests.
+- [x] Validate 17 reconciliation operator integration tests.
+- [x] Validate all 476 Rapid Response tests.
+- [x] Run full local regression suite: 1,205 passed, 82 skipped, zero failures.
+- [x] Pass Ruff lint checks and formatting validation across 185 files.
 - [ ] Verify CI results across the maintained Python matrix; record any unsupported environments or skips.
 - [ ] Measure coverage and identify remaining critical negative/error paths.
 - [ ] Complete isolated-system integration and operational validation.
@@ -127,8 +154,8 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 | Window | Milestone | Expected output | Progress |
 | --- | --- | --- | --- |
 | Nov 23–29, 2026 | M1 — Baseline audit and test inventory | Source audit, issue list, reproducible test baseline | Largely complete; measured coverage and baseline audit linkage outstanding |
-| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **In progress** — durable recovery, protected storage, and quarantine security advanced |
-| Dec 14–20, 2026 | M3 — Integration and deployment validation | Candidate build, install/launch checks, operator documentation | Pending |
+| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **Advanced hardening** — automated quarantine reconciliation validated; operational acceptance pending |
+| Dec 14–20, 2026 | M3 — Integration and deployment validation | Candidate build, install/launch checks, operator documentation | Preparation beginning; outstanding M2 acceptance requirements remain release-blocking |
 | **Dec 21–27, 2026** | **M4 — Competition rehearsal** | **Testable candidate on isolated Linux hosts, scenario findings, benchmark records** | Pending |
 | After rehearsal, before competition | M5 — Release and NCAE submission | Public tagged build, disclosed custom resources, staff approval request | Pending |
 | After competition | M6 — Retrospective (secondary milestone) | Lessons learned, false-positive and operational findings, v1.8 backlog | Pending |
@@ -148,22 +175,25 @@ Dates are planning targets, not confirmed competition deadlines. The Christmas-w
 | D3-03D.2 | Recovery lock and journal consistency | Complete |
 | D3-03D.3A | Trusted quarantine backup restoration | Automated validation passed |
 | D3-03D.3B | Shared quarantine size enforcement | Automated validation passed |
-| D3-03D.3C | Original-file identity and concurrent modification checks | Next |
-| D3-03D.4 | Protected runtime path enforcement | Pending |
-| D3-03D.5 | Cross-component regression | Pending |
+| D3-03D.3C | Original-file identity and concurrent modification checks | Automated validation passed |
+| D3-03D.4 | Independent containment eligibility enforcement | Automated validation passed |
+| D3-03D.5 | Durable quarantine removal | Automated validation passed |
+| D3-03D.6 | Mandatory recovery digest enforcement | Automated validation passed |
+| D3-03D.7A | Recovery manifest lifecycle | Automated validation passed |
+| D3-03D.7B | Read-only quarantine reconciliation | Automated validation passed |
+| D3-03D.8 | Live interruption and recovery testing | Next |
 | D3-03E | Privileged Linux integration | Pending |
 | D3-04 | Remaining containment and operator safeguards | Pending |
 | D4 | Release preparation and validation | Pending |
 
 ### Remaining planning windows
 
-- Dec 8–10: Complete remaining D3-03 automated hardening.
-- Dec 11–14: Address D3-04 containment and operator safeguards.
-- Dec 15–17: Privileged integration and final security audit.
-- Dec 18–20: Documentation, packaging, and candidate preparation.
+- Dec 14: Establish automated quarantine hardening checkpoint.
+- Dec 15–17: Live interruption testing, privileged integration, and remaining P0 safeguards.
+- Dec 18–20: Documentation, packaging, offline deployment validation, and candidate preparation.
 - Dec 21–27: Competition rehearsal.
 
-Dates remain planning targets. P0 defects take precedence over schedule and feature additions.
+Dates remain planning targets. P0 defects take precedence over schedule and feature additions. M3 preparation may overlap with outstanding M2 acceptance work.
 
 ## Development evidence log
 
@@ -244,6 +274,77 @@ durability or live service preservation.
 
 **Next development checkpoint:** D3-03D.3C.
 
+### December 14, 2026 — M2 checkpoint
+
+Development continued in GitHub Codespaces on `dev/v1.7`.
+
+Recorded development checkpoint:
+[`9e4fec2`](https://github.com/Herrpeiper/erislite/commit/9e4fec2).
+
+#### Implementation evidence
+
+- Independent cron containment eligibility enforcement.
+- Source-directory synchronization following quarantine removal.
+- Preservation of recovery metadata when removal durability is uncertain.
+- Mandatory SHA-256 verification for quarantine restoration.
+- Recovery manifest lifecycle supporting prepared, contained, aborted, and uncertain states.
+- Fault-injection testing for initial and final recovery artifact publication failures.
+- Read-only quarantine artifact discovery and reconciliation.
+- Strict manifest schema and path validation.
+- Descriptor-relative recovery artifact reads.
+- Backup integrity verification and original source-state inspection.
+- Directory and cross-artifact consistency checks.
+- Structured reconciliation findings and operator menu integration.
+- Terminal control-character handling for displayed recovery metadata.
+- Continued separation between reconciliation and automatic undo authorization.
+
+#### December 14 commits
+
+| Commit | Description | Workstreams |
+| --- | --- | --- |
+| [`aa18f72`](https://github.com/Herrpeiper/erislite/commit/aa18f72) | Enforce cron eligibility and durable quarantine removal | EL-COMP-001/003/008 |
+| [`6e09ee2`](https://github.com/Herrpeiper/erislite/commit/6e09ee2) | Require verified quarantine recovery digests | EL-COMP-003/008 |
+| [`91a5310`](https://github.com/Herrpeiper/erislite/commit/91a5310) | Track quarantine recovery manifest lifecycle | EL-COMP-002/003/008 |
+| [`9e4fec2`](https://github.com/Herrpeiper/erislite/commit/9e4fec2) | Add read-only quarantine reconciliation | EL-COMP-003/008/009 |
+
+All four commits were pushed to `origin/dev/v1.7`.
+The maintainer confirmed matching local and remote-tracking HEADs.
+
+#### Validation results
+
+| Metric | Start | End |
+| --- | ---: | ---: |
+| Full regression tests passed | 1,022 | 1,205 |
+| Tests skipped | 81 | 82 |
+| Test failures | 0 | 0 |
+| Ruff lint violations | 0 | 0 |
+
+- New passing regression cases during session: 183.
+- Regression suite growth: approximately 17.9%.
+- Final Rapid Response suite: 476 passed.
+- Reconciliation engine: 139 passed.
+- Reconciliation operator integration: 17 passed.
+- Final full regression runtime: 19.79 seconds.
+- Formatting validation: 185 files already formatted.
+- Development commits pushed: 4.
+- Final reconciliation commit: 4 files changed, 2,399 insertions.
+
+#### Evidence boundaries
+
+Results are maintainer-reported local automated test results, not independent CI verification.
+
+Simulated filesystem synchronization failures, publication uncertainty, and concurrent modifications do not establish actual crash durability or atomic filesystem consistency.
+
+A matching backup digest establishes consistency with the recorded digest, not cryptographic authenticity of the manifest.
+
+Reconciliation findings do not authorize automatic restoration. Existing response audit and undo-journal restrictions remain authoritative.
+
+Filename-to-source binding and automated audit correlation remain deferred. Combined synchronization and manifest failure testing, privileged Linux integration, measured coverage, CI matrix verification, and operational acceptance remain outstanding.
+
+Protected runtime directory permission warnings were reported by Git. No outstanding changes were reported in the accessible working tree.
+
+**Next development checkpoint:** D3-03D.8 — Live interruption and recovery testing.
+
 ## Release acceptance criteria
 
 The v1.7.0 candidate is ready for competition submission when all required criteria below are met:
@@ -314,4 +415,4 @@ No submission or approval is established by this update.
 
 ---
 
-_Last updated: December 7, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
+_Last updated: December 14, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
