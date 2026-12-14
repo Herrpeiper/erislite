@@ -21,6 +21,10 @@ from rich.text import Text
 
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.response.rapid_response.actions import build_action_plan, execute_action
+from erislite.response.rapid_response.reconciliation import (
+    ReconciliationFinding,
+    reconcile_quarantine,
+)
 from erislite.response.rapid_response.triage import (
     flagged_users,
     suspicious_connections,
@@ -474,6 +478,132 @@ def run_rapid_response(dry_run: bool = False) -> None:
     pause_return()
 
 
+def _reconciliation_text(value: str) -> Text:
+    """Render untrusted recovery metadata as literal, printable text."""
+
+    safe = "".join(char if char.isprintable() else ascii(char)[1:-1] for char in value)
+
+    return Text(safe)
+
+
+def _show_reconciliation(
+    findings: Sequence[ReconciliationFinding],
+) -> None:
+    """Display read-only quarantine reconciliation findings."""
+
+    table = Table(
+        title=f"Quarantine Reconciliation ({len(findings)})",
+        box=box.SIMPLE_HEAVY,
+        header_style="bold cyan",
+        show_edge=False,
+        padding=(0, 1),
+    )
+
+    table.add_column("Artifact")
+    table.add_column("Classification")
+    table.add_column("Manifest")
+    table.add_column("Source")
+    table.add_column("SHA-256")
+    table.add_column("Details")
+
+    for finding in findings:
+        classification_style = {
+            "consistent": "cyan",
+            "aborted": "yellow",
+            "interrupted": "yellow",
+            "orphaned_backup": "yellow",
+        }.get(finding.classification, "bold red")
+
+        details = finding.reason
+
+        if finding.source:
+            details = f"{finding.source}: {details}"
+
+        table.add_row(
+            _reconciliation_text(finding.artifact),
+            Text(
+                finding.classification,
+                style=classification_style,
+            ),
+            _reconciliation_text(finding.manifest_status or "Unknown"),
+            _reconciliation_text(finding.source_status or "Unknown"),
+            Text(
+                "Matched" if finding.integrity_verified else "Not verified",
+                style=("cyan" if finding.integrity_verified else "yellow"),
+            ),
+            _reconciliation_text(details),
+        )
+
+    console.print(table)
+    console.print()
+
+    review_count = sum(finding.requires_review for finding in findings)
+
+    console.print(f"[yellow]{review_count} finding(s) require operator review.[/]")
+
+
+def run_quarantine_reconciliation() -> None:
+    """Inspect quarantine recovery artifacts without performing recovery."""
+
+    if get_os() != "Linux":
+        console.print("[yellow]Quarantine reconciliation is only supported on Linux.[/]")
+        pause_return()
+        return
+
+    if os.geteuid() != 0:
+        console.print("[bold red]Quarantine reconciliation requires root privileges.[/]")
+        pause_return()
+        return
+
+    clear_screen()
+
+    _header(
+        "QUARANTINE RECONCILIATION",
+        "[dim]Read-only recovery artifact inspection[/]",
+    )
+
+    console.print(
+        Panel.fit(
+            "[bold cyan]READ-ONLY[/]\n"
+            "No containment or restoration actions are performed.\n"
+            "Findings do not authorize automatic recovery.",
+            border_style="cyan",
+            box=box.ROUNDED,
+        )
+    )
+
+    try:
+        findings = reconcile_quarantine()
+
+    except FileNotFoundError:
+        console.print(
+            "[yellow]Quarantine storage or a required path "
+            "is missing. Inspection could not be completed.[/]"
+        )
+
+    except (OSError, ValueError) as exc:
+        console.print("[bold red]Quarantine reconciliation failed.[/]")
+
+        console.print(_reconciliation_text(str(exc)))
+
+        console.print("[yellow]Verify storage and system state before attempting recovery.[/]")
+
+    else:
+        if findings:
+            _show_reconciliation(findings)
+
+        else:
+            console.print("[cyan]No quarantine artifacts discovered.[/]")
+
+        console.print(
+            "[dim]Results are filesystem observations, "
+            "not recovery authorization. Review the "
+            "response audit log and undo journal separately.[/]"
+        )
+
+    pause_return()
+
+
 def run_rapid_response_menu() -> None:
     while True:
         clear_screen()
@@ -516,6 +646,11 @@ def run_rapid_response_menu() -> None:
             "Undo Previous Run",
             "[dim]Reverse supported actions[/]",
         )
+        menu.add_row(
+            "[cyan][4][/]",
+            "Reconcile Quarantine",
+            "[dim]Inspect recovery artifacts (read-only)[/]",
+        )
         menu.add_row("", "", "")
         menu.add_row("[cyan][0][/]", "Back", "")
 
@@ -529,5 +664,7 @@ def run_rapid_response_menu() -> None:
             run_rapid_response(dry_run=False)
         elif choice == "3":
             select_and_undo()
+        elif choice == "4":
+            run_quarantine_reconciliation()
         elif choice == "0":
             break
