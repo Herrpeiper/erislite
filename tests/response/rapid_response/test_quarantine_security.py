@@ -1,6 +1,8 @@
 """Security regression tests for Rapid Response quarantine."""
 
+import errno
 import hashlib
+import json
 import os
 from unittest.mock import Mock
 
@@ -701,3 +703,149 @@ def test_quarantine_content_integrity_with_stable_metadata(
     else:
         assert len(backups) == 1
         assert backups[0].read_bytes() == original
+
+
+@pytest.mark.parametrize("sync_failure", [False, True])
+def test_quarantine_removal_directory_durability(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    sync_failure,
+):
+    """Synchronize cron removal and preserve uncertain recovery evidence."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    content = b"# test cron job\n"
+
+    source.write_bytes(content)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(
+        actions,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        actions.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    action_data = cron_action_data(source)
+
+    parent_info = cron_dir.stat()
+    parent_identity = (
+        parent_info.st_dev,
+        parent_info.st_ino,
+    )
+
+    real_fsync = os.fsync
+    sync_attempts = []
+
+    def controlled_fsync(fd):
+        info = os.fstat(fd)
+
+        if (info.st_dev, info.st_ino) == parent_identity:
+            sync_attempts.append(not source.exists())
+
+            if sync_failure:
+                raise OSError(
+                    errno.EIO,
+                    "Simulated cron directory synchronization failure",
+                )
+
+        return real_fsync(fd)
+
+    monkeypatch.setattr(
+        actions.os,
+        "fsync",
+        controlled_fsync,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": action_data,
+        },
+        log,
+    )
+
+    assert len(log) == 1
+    assert sync_attempts == [True]
+    assert not source.exists()
+
+    entry = log[0]
+    recovery = entry["undo"]
+
+    assert recovery is not None
+    assert recovery["type"] == "restore_file"
+    assert recovery["destination"] == str(source)
+    assert recovery["sha256"] == hashlib.sha256(content).hexdigest()
+
+    backup = quarantine / os.path.basename(recovery["source"])
+
+    assert backup.exists()
+    assert backup.read_bytes() == content
+
+    manifest = backup.with_name(backup.name + ".recovery.json")
+
+    assert manifest.exists()
+
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+
+    assert metadata["source"] == str(source)
+    assert metadata["backup"] == str(backup)
+    assert metadata["sha256"] == recovery["sha256"]
+
+    if sync_failure:
+        assert success is False
+        assert entry["status"] == "uncertain"
+        assert "synchronization failed" in entry["result"]
+        assert undo._is_undo_eligible(entry) is False
+
+    else:
+        assert success is True
+        assert entry["status"] == "succeeded"
+        assert undo._is_undo_eligible(entry) is True
+
+
+def test_uncertain_cron_removal_refuses_automatic_undo(
+    monkeypatch,
+):
+    """Require manual reconciliation after uncertain cron removal."""
+
+    restore = Mock()
+
+    monkeypatch.setattr(
+        undo,
+        "_restore_file",
+        restore,
+    )
+
+    entry = {
+        "type": "remove_cron",
+        "status": "uncertain",
+        "data": {
+            "path": "/etc/cron.d/example",
+        },
+        "undo": {
+            "type": "restore_file",
+            "source": "/quarantine/example.backup",
+            "destination": "/etc/cron.d/example",
+        },
+    }
+
+    success, detail = undo._execute_undo(entry)
+
+    assert success is False
+    assert "not eligible" in detail.lower()
+    restore.assert_not_called()

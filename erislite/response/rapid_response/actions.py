@@ -657,12 +657,15 @@ def _validate_cron_source(
     info: os.stat_result,
     path: str,
 ) -> None:
-    """Reject unsupported cron source files."""
+    """Reject unsupported or ineligible cron source files."""
     if not stat.S_ISREG(info.st_mode):
         raise UnsafePathError(f"Refusing non-regular cron source: {path}")
 
     if info.st_nlink != 1:
         raise UnsafePathError(f"Unexpected hard-link count for cron source: {path}")
+
+    if not info.st_mode & stat.S_IWOTH:
+        raise UnsafePathError(f"Cron source is not world-writable: {path}")
 
     if info.st_size > utils.MAX_QUARANTINE_BACKUP_BYTES:
         raise UnsafePathError(f"Cron source exceeds quarantine size limit: {path}")
@@ -863,6 +866,34 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         # The final identity check and unlink are not atomic.
         os.unlink(source.name, dir_fd=parent_fd)
 
+        # Preserve recovery metadata immediately after removal.
+        entry["undo"] = {
+            "type": "restore_file",
+            "source": str(quarantine),
+            "destination": path,
+            "mode": info.st_mode & 0o7777,
+            "uid": info.st_uid,
+            "gid": info.st_gid,
+            "sha256": digest,
+        }
+
+        # Persist the removal in the source directory.
+        try:
+            os.fsync(parent_fd)
+        except OSError as exc:
+            entry["status"] = "uncertain"
+            entry["result"] = (
+                f"Cron source removed at {path}, but directory "
+                f"synchronization failed: {exc}. "
+                f"Quarantined copy: {quarantine}; "
+                f"recovery manifest: {manifest}. "
+                "Inspect system state before attempting recovery."
+            )
+            console.print(
+                "[red]Cron removal durability uncertain. Manual reconciliation required.[/]"
+            )
+            return False
+
     except (OSError, ValueError) as exc:
         entry["result"] = f"Failed: {exc}"
         console.print(f"[red]Failed to remove {path}: {exc}[/]")
@@ -878,16 +909,6 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     entry["result"] = (
         f"Removed {path} (quarantined copy: {quarantine}; recovery manifest: {manifest})"
     )
-
-    entry["undo"] = {
-        "type": "restore_file",
-        "source": str(quarantine),
-        "destination": path,
-        "mode": info.st_mode & 0o7777,
-        "uid": info.st_uid,
-        "gid": info.st_gid,
-        "sha256": digest,
-    }
 
     console.print(f"[green]Removed {path} (quarantined copy: {quarantine})[/]")
 

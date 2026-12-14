@@ -1,10 +1,12 @@
 """Regression tests for cron triage-to-execution identity binding."""
 
 import hashlib
+import os
 
 import pytest
 
 from erislite.response.rapid_response import actions, cron_identity, triage
+from erislite.security.safe_io import UnsafePathError
 
 
 @pytest.fixture
@@ -372,4 +374,34 @@ def test_cron_identity_acquisition_failure_is_reported(
             findings,
         )
         == []
+    )
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o644, 0o664, 0o755])
+def test_execution_rejects_non_world_writable_cron(
+    tmp_path,
+    mode,
+):
+    source = tmp_path / "cron-job"
+    source.write_text("# test cron entry\n", encoding="utf-8")
+    source.chmod(mode)
+
+    with pytest.raises(
+        UnsafePathError,
+        match="not world-writable",
+    ):
+        actions._validate_cron_source(
+            os.stat(source),
+            str(source),
+        )
+
+
+def test_execution_accepts_world_writable_cron(tmp_path):
+    source = tmp_path / "cron-job"
+    source.write_text("# test cron entry\n", encoding="utf-8")
+    source.chmod(0o666)
+
+    actions._validate_cron_source(
+        os.stat(source),
+        str(source),
     )
