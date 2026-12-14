@@ -242,6 +242,9 @@ def _restore_file(entry: dict, undo: dict) -> tuple[bool, str]:
     if not _is_within(Path(source), Path(utils.QUARANTINE_DIR)):
         return False, "Backup path is not inside the Rapid Response quarantine"
 
+    if Path(source).name.endswith(".recovery.json"):
+        return False, "Recovery manifest cannot be used as a backup"
+
     try:
         content = read_trusted_regular_bytes(
             source,
@@ -254,14 +257,16 @@ def _restore_file(entry: dict, undo: dict) -> tuple[bool, str]:
 
     expected_digest = undo.get("sha256")
 
-    if expected_digest is not None:
-        valid, reason = _verify_backup_digest(content, expected_digest)
+    if expected_digest is None:
+        return (
+            False,
+            "Missing backup SHA-256 digest. Manual recovery reconciliation required.",
+        )
 
-        if not valid:
-            return False, reason
+    valid, reason = _verify_backup_digest(content, expected_digest)
 
-    elif str(Path(source).name).endswith(".recovery.json"):
-        return False, "Recovery manifest cannot be used as a backup"
+    if not valid:
+        return False, reason
 
     # Restore the job, not the weakness: the world-writable bit that got
     # the file flagged is never put back.

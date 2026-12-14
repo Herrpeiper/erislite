@@ -1,3 +1,7 @@
+import hashlib
+
+import pytest
+
 from erislite.response.rapid_response import undo
 
 
@@ -166,6 +170,7 @@ def _restore_entry(destination, source, mode=0o666):
             "mode": mode,
             "uid": undo.os.geteuid(),
             "gid": undo.os.getegid(),
+            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         },
     }
 
@@ -197,6 +202,7 @@ def test_restore_file_rejects_source_outside_quarantine(monkeypatch, tmp_path):
     cron_dir.mkdir()
     planted = tmp_path / "planted"
     planted.write_text("* * * * * root /tmp/evil\n")
+    planted.chmod(0o600)
 
     monkeypatch.setattr(undo, "CRON_DIRS", (str(cron_dir),))
     monkeypatch.setattr(undo.utils, "QUARANTINE_DIR", tmp_path / "quarantine")
@@ -971,3 +977,165 @@ def test_undo_lock_rejects_world_writable_ancestor(tmp_path):
     with pytest.raises(ValueError, match="writable ancestor"):
         with undo_journal.exclusive_undo_lock(log_file):
             pass
+
+
+@pytest.mark.parametrize("condition", ["missing", "null"])
+def test_restore_file_rejects_missing_sha256(
+    monkeypatch,
+    tmp_path,
+    condition,
+):
+    """Require manual reconciliation for digest-free backups."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    saved = quarantine / "job.backup"
+    content = b"# legacy cron job\n"
+
+    saved.write_bytes(content)
+    saved.chmod(0o600)
+
+    destination = cron_dir / "job"
+
+    monkeypatch.setattr(
+        undo,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        undo.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    entry = _restore_entry(destination, saved)
+
+    if condition == "missing":
+        entry["undo"].pop("sha256")
+    else:
+        entry["undo"]["sha256"] = None
+
+    success, detail = undo._restore_file(
+        entry,
+        entry["undo"],
+    )
+
+    assert success is False
+    assert "missing backup sha-256" in detail.lower()
+    assert "manual recovery" in detail.lower()
+    assert not destination.exists()
+    assert saved.read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    "digest",
+    [
+        "",
+        "invalid",
+        "a" * 63,
+        "a" * 65,
+        "z" * 64,
+        123,
+        [],
+    ],
+)
+def test_restore_file_rejects_malformed_sha256(
+    monkeypatch,
+    tmp_path,
+    digest,
+):
+    """Reject malformed recovery integrity metadata."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    saved = quarantine / "job.backup"
+    content = b"# test cron job\n"
+
+    saved.write_bytes(content)
+    saved.chmod(0o600)
+
+    destination = cron_dir / "job"
+
+    monkeypatch.setattr(
+        undo,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        undo.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    entry = _restore_entry(destination, saved)
+    entry["undo"]["sha256"] = digest
+
+    success, detail = undo._restore_file(
+        entry,
+        entry["undo"],
+    )
+
+    assert success is False
+    assert "invalid backup sha-256" in detail.lower()
+    assert not destination.exists()
+    assert saved.read_bytes() == content
+
+
+@pytest.mark.parametrize("include_digest", [False, True])
+def test_restore_file_rejects_recovery_manifest(
+    monkeypatch,
+    tmp_path,
+    include_digest,
+):
+    """Never treat recovery manifests as cron backup payloads."""
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    manifest = quarantine / "job.backup.recovery.json"
+    content = b'{"version": 1, "status": "prepared"}'
+
+    manifest.write_bytes(content)
+    manifest.chmod(0o600)
+
+    destination = cron_dir / "job"
+
+    monkeypatch.setattr(
+        undo,
+        "CRON_DIRS",
+        (str(cron_dir),),
+    )
+
+    monkeypatch.setattr(
+        undo.utils,
+        "QUARANTINE_DIR",
+        quarantine,
+    )
+
+    entry = _restore_entry(destination, manifest)
+
+    if not include_digest:
+        entry["undo"].pop("sha256")
+
+    success, detail = undo._restore_file(
+        entry,
+        entry["undo"],
+    )
+
+    assert success is False
+    assert "recovery manifest" in detail.lower()
+    assert not destination.exists()
+    assert manifest.read_bytes() == content
