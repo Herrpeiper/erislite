@@ -739,6 +739,25 @@ def _validate_cron_action_identity(
         raise UnsafePathError("Missing or invalid cron source digest")
 
 
+def _update_cron_manifest(
+    manifest: Path,
+    recovery: Dict[str, Any],
+    status: str,
+) -> None:
+    """Persist the latest quarantine containment outcome."""
+
+    if status not in ("contained", "aborted", "uncertain"):
+        raise ValueError(f"Invalid quarantine manifest status: {status}")
+
+    updated = {
+        **recovery,
+        "status": status,
+        "updated_at": now(),
+    }
+
+    write_private_json(manifest, updated)
+
+
 def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     path = data["path"]
 
@@ -749,6 +768,8 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     parent_fd = None
     source_fd = None
+    manifest_prepared = False
+    source_removed = False
 
     try:
         _validate_cron_action_identity(data)
@@ -847,6 +868,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         # Preserve the source and recovery metadata before removal.
         write_private_bytes(quarantine, content)
         write_private_json(manifest, recovery)
+        manifest_prepared = True
 
         # Revalidate contents after recovery artifacts are published.
         _verify_cron_content(source_fd, content, path)
@@ -865,6 +887,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         # Remove relative to the retained directory descriptor.
         # The final identity check and unlink are not atomic.
         os.unlink(source.name, dir_fd=parent_fd)
+        source_removed = True
 
         # Preserve recovery metadata immediately after removal.
         entry["undo"] = {
@@ -889,13 +912,57 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
                 f"recovery manifest: {manifest}. "
                 "Inspect system state before attempting recovery."
             )
+
+            try:
+                _update_cron_manifest(
+                    manifest,
+                    recovery,
+                    "uncertain",
+                )
+            except OSError as manifest_exc:
+                entry["result"] += f" Manifest update also failed: {manifest_exc}."
+
             console.print(
                 "[red]Cron removal durability uncertain. Manual reconciliation required.[/]"
             )
             return False
 
+        # Record confirmed containment in the recovery manifest.
+        try:
+            _update_cron_manifest(
+                manifest,
+                recovery,
+                "contained",
+            )
+        except OSError as exc:
+            entry["status"] = "uncertain"
+            entry["result"] = (
+                f"Cron source removed and directory synchronized at {path}, "
+                f"but recovery manifest finalization failed: {exc}. "
+                f"Quarantined copy: {quarantine}; "
+                f"recovery manifest: {manifest}. "
+                "Manual reconciliation required."
+            )
+
+            console.print(
+                "[red]Cron containment recorded incompletely. Manual reconciliation required.[/]"
+            )
+            return False
+
     except (OSError, ValueError) as exc:
         entry["result"] = f"Failed: {exc}"
+
+        if source_removed:
+            entry["status"] = "uncertain"
+        elif manifest_prepared:
+            try:
+                _update_cron_manifest(manifest, recovery, "aborted")
+            except OSError as manifest_exc:
+                entry["result"] += (
+                    f" Manifest finalization failed: {manifest_exc}."
+                    " Manual reconciliation required."
+                )
+
         console.print(f"[red]Failed to remove {path}: {exc}[/]")
         return False
 

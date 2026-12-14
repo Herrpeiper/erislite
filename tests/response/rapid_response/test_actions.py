@@ -1588,7 +1588,8 @@ def test_remove_cron_creates_recovery_manifest(monkeypatch, tmp_path, cron_actio
 
     manifest = json.loads(manifests[0].read_text())
 
-    assert manifest["status"] == "prepared"
+    assert manifest["status"] == "contained"
+    assert manifest["updated_at"]
     assert manifest["source"] == str(job)
     assert manifest["mode"] == 0o666
     assert manifest["uid"] == job.parent.stat().st_uid

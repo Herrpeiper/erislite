@@ -207,6 +207,9 @@ def test_quarantine_rejects_concurrent_source_changes(
     def modify_source(path, data):
         result = original_write(path, data)
 
+        if data["status"] != "prepared":
+            return result
+
         if condition == "content_modified":
             source.write_bytes(b"# modified cron job\n")
 
@@ -254,6 +257,20 @@ def test_quarantine_rejects_concurrent_source_changes(
 
     assert len(backups) == 1
     assert backups[0].read_bytes() == original
+
+    manifests = list(quarantine.glob("*.recovery.json"))
+
+    assert len(manifests) == 1
+
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+
+    assert manifest["status"] == "aborted"
+    assert manifest["updated_at"]
+    assert manifest["source"] == str(source)
+    assert manifest["backup"] == str(backups[0])
+    assert manifest["sha256"] == hashlib.sha256(original).hexdigest()
+
+    assert undo._is_undo_eligible(log[0]) is False
 
     # No unrelated file should be modified.
     assert target.read_bytes() == b"protected content\n"
@@ -640,9 +657,12 @@ def test_quarantine_content_integrity_with_stable_metadata(
 
         return result
 
-    def modifying_manifest(*args, **kwargs):
-        result = original_manifest(*args, **kwargs)
-        modify_source()
+    def modifying_manifest(path, data, *args, **kwargs):
+        result = original_manifest(path, data, *args, **kwargs)
+
+        if data["status"] == "prepared":
+            modify_source()
+
         return result
 
     if phase == "initial_read":
@@ -805,16 +825,19 @@ def test_quarantine_removal_directory_durability(
     assert metadata["source"] == str(source)
     assert metadata["backup"] == str(backup)
     assert metadata["sha256"] == recovery["sha256"]
+    assert metadata["updated_at"]
 
     if sync_failure:
         assert success is False
         assert entry["status"] == "uncertain"
+        assert metadata["status"] == "uncertain"
         assert "synchronization failed" in entry["result"]
         assert undo._is_undo_eligible(entry) is False
 
     else:
         assert success is True
         assert entry["status"] == "succeeded"
+        assert metadata["status"] == "contained"
         assert undo._is_undo_eligible(entry) is True
 
 
@@ -849,3 +872,301 @@ def test_uncertain_cron_removal_refuses_automatic_undo(
     assert success is False
     assert "not eligible" in detail.lower()
     restore.assert_not_called()
+
+
+@pytest.mark.parametrize("publication_occurred", [False, True])
+def test_quarantine_manifest_finalization_failure(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    publication_occurred,
+):
+    """Preserve recovery evidence when manifest finalization fails."""
+
+    from erislite.security.safe_io import PublicationUncertainError
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    content = b"# test cron job\n"
+
+    source.write_bytes(content)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(actions, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(actions.utils, "QUARANTINE_DIR", quarantine)
+
+    original_write = actions.write_private_json
+    observed_states = []
+
+    def controlled_write(path, data, *args, **kwargs):
+        status = data["status"]
+        observed_states.append(status)
+
+        if status == "prepared":
+            assert source.exists()
+            return original_write(path, data, *args, **kwargs)
+
+        if status == "contained":
+            assert not source.exists()
+
+            if publication_occurred:
+                original_write(path, data, *args, **kwargs)
+                raise PublicationUncertainError("Simulated manifest publication uncertainty")
+
+            raise OSError("Simulated manifest finalization failure")
+
+        return original_write(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        controlled_write,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": cron_action_data(source),
+        },
+        log,
+    )
+
+    assert success is False
+    assert not source.exists()
+    assert observed_states == ["prepared", "contained"]
+
+    entry = log[0]
+
+    assert entry["status"] == "uncertain"
+    assert entry["undo"] is not None
+    assert "finalization failed" in entry["result"].lower()
+    assert undo._is_undo_eligible(entry) is False
+
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    manifests = list(quarantine.glob("*.recovery.json"))
+
+    assert len(backups) == 1
+    assert len(manifests) == 1
+    assert backups[0].read_bytes() == content
+
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+
+    expected_status = "contained" if publication_occurred else "prepared"
+
+    assert manifest["status"] == expected_status
+    assert manifest["sha256"] == hashlib.sha256(content).hexdigest()
+
+
+@pytest.mark.parametrize("publication_occurred", [False, True])
+def test_aborted_manifest_finalization_failure(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    publication_occurred,
+):
+    """Preserve recovery evidence after aborted manifest failure."""
+
+    from erislite.security.safe_io import PublicationUncertainError
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+
+    original = b"# original cron job\n"
+    modified = b"# modified cron job\n"
+
+    source.write_bytes(original)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(actions, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(actions.utils, "QUARANTINE_DIR", quarantine)
+
+    original_write = actions.write_private_json
+    observed_states = []
+
+    def controlled_write(path, data, *args, **kwargs):
+        status = data["status"]
+        observed_states.append(status)
+
+        if status == "prepared":
+            result = original_write(path, data, *args, **kwargs)
+            source.write_bytes(modified)
+            return result
+
+        if status == "aborted":
+            if publication_occurred:
+                original_write(path, data, *args, **kwargs)
+                raise PublicationUncertainError(
+                    "Simulated aborted manifest publication uncertainty"
+                )
+
+            raise OSError("Simulated aborted manifest write failure")
+
+        return original_write(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        controlled_write,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": cron_action_data(source),
+        },
+        log,
+    )
+
+    assert success is False
+    assert source.exists()
+    assert source.read_bytes() == modified
+    assert observed_states == ["prepared", "aborted"]
+
+    assert len(log) == 1
+
+    entry = log[0]
+
+    assert entry["status"] == "failed"
+    assert entry["undo"] is None
+    assert "manifest finalization failed" in entry["result"].lower()
+    assert "manual reconciliation" in entry["result"].lower()
+    assert undo._is_undo_eligible(entry) is False
+
+    manifests = list(quarantine.glob("*.recovery.json"))
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    assert len(manifests) == 1
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+
+    expected_status = "aborted" if publication_occurred else "prepared"
+
+    assert manifest["status"] == expected_status
+    assert manifest["sha256"] == hashlib.sha256(original).hexdigest()
+
+
+@pytest.mark.parametrize("artifact", ["backup", "manifest"])
+@pytest.mark.parametrize("publication_occurred", [False, True])
+def test_quarantine_initial_publication_failure(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    artifact,
+    publication_occurred,
+):
+    """Refuse containment when recovery preparation is incomplete."""
+
+    from erislite.security.safe_io import PublicationUncertainError
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    content = b"# original cron job\n"
+
+    source.write_bytes(content)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(actions, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(actions.utils, "QUARANTINE_DIR", quarantine)
+
+    original_backup = actions.write_private_bytes
+    original_manifest = actions.write_private_json
+
+    def controlled_backup(path, data, *args, **kwargs):
+        if artifact != "backup":
+            return original_backup(path, data, *args, **kwargs)
+
+        if publication_occurred:
+            original_backup(path, data, *args, **kwargs)
+            raise PublicationUncertainError("Simulated backup publication uncertainty")
+
+        raise OSError("Simulated backup publication failure")
+
+    def controlled_manifest(path, data, *args, **kwargs):
+        if artifact != "manifest":
+            return original_manifest(path, data, *args, **kwargs)
+
+        assert data["status"] == "prepared"
+
+        if publication_occurred:
+            original_manifest(path, data, *args, **kwargs)
+            raise PublicationUncertainError("Simulated prepared manifest publication uncertainty")
+
+        raise OSError("Simulated prepared manifest publication failure")
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_bytes",
+        controlled_backup,
+    )
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        controlled_manifest,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": cron_action_data(source),
+        },
+        log,
+    )
+
+    assert success is False
+    assert source.exists()
+    assert source.read_bytes() == content
+    assert source.stat().st_mode & 0o777 == 0o666
+
+    assert len(log) == 1
+
+    entry = log[0]
+
+    assert entry["status"] == "failed"
+    assert entry["undo"] is None
+    assert "publication" in entry["result"].lower()
+    assert undo._is_undo_eligible(entry) is False
+
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    manifests = list(quarantine.glob("*.recovery.json"))
+
+    expected_backups = int(artifact == "manifest" or publication_occurred)
+
+    expected_manifests = int(artifact == "manifest" and publication_occurred)
+
+    assert len(backups) == expected_backups
+    assert len(manifests) == expected_manifests
+
+    for backup in backups:
+        assert backup.read_bytes() == content
+
+    for manifest in manifests:
+        metadata = json.loads(manifest.read_text(encoding="utf-8"))
+
+        assert metadata["status"] == "prepared"
+        assert metadata["sha256"] == hashlib.sha256(content).hexdigest()
