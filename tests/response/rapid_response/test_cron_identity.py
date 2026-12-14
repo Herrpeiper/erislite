@@ -213,7 +213,7 @@ def test_cron_source_changes_after_triage_are_rejected(
         source.chmod(0o666)
 
     elif condition == "hardlink_added":
-        (cron_dir.parent / "second_link").hardlink_to(source)
+        os.link(source, cron_dir.parent / "second_link")
 
     elif condition == "source_deleted":
         source.unlink()
