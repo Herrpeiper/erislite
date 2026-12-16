@@ -29,6 +29,10 @@ from erislite.response.rapid_response import utils
 from erislite.response.rapid_response.cron_identity import (
     cron_source_identity,
 )
+from erislite.response.rapid_response.policy import (
+    ResponseMode,
+    policy_allows_action,
+)
 from erislite.response.rapid_response.runtime_storage import (
     _open_strict_directory,
     _verify_directory_identity,
@@ -994,17 +998,17 @@ _HANDLERS = {
 }
 
 
-def execute_action(action: Dict[str, Any], log: List[Dict]) -> bool:
-    """Execute a response action and preserve confirmed recovery metadata.
+def execute_action(
+    action: Dict[str, Any],
+    log: List[Dict],
+    *,
+    mode: ResponseMode = ResponseMode.STANDARD,
+) -> bool:
+    """Execute an authorized response action and preserve recovery metadata.
 
     The Boolean return value is retained for compatibility with existing
     callers. Structured execution status is recorded in the audit entry.
     """
-
-    handler = _HANDLERS.get(action["type"])
-
-    if handler is None:
-        return False
 
     entry = {
         "time": now(),
@@ -1014,6 +1018,21 @@ def execute_action(action: Dict[str, Any], log: List[Dict]) -> bool:
         "undo": None,
         "status": "pending",
     }
+
+    # Enforce the selected response policy before invoking any handler.
+    if not policy_allows_action(action["type"], mode):
+        entry["status"] = "failed"
+        entry["result"] = "Refused: action is not permitted by the selected response policy"
+
+        console.print("[bold red]Containment refused by response policy.[/]")
+
+        log.append(entry)
+        return False
+
+    handler = _HANDLERS.get(action["type"])
+
+    if handler is None:
+        return False
 
     try:
         succeeded = handler(action["data"], entry)

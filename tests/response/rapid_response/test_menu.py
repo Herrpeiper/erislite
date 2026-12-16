@@ -85,7 +85,7 @@ def test_audit_failure_stops_remaining_actions(monkeypatch, tmp_path):
     _prepare_live_response(monkeypatch, tmp_path)
 
     execute = Mock(
-        side_effect=lambda action, log: (
+        side_effect=lambda action, log, **kwargs: (
             log.append(
                 {
                     "type": action["type"],
@@ -110,7 +110,7 @@ def test_successful_audit_processes_all_actions(monkeypatch, tmp_path):
     _prepare_live_response(monkeypatch, tmp_path)
 
     execute = Mock(
-        side_effect=lambda action, log: (
+        side_effect=lambda action, log, **kwargs: (
             log.append(
                 {
                     "type": action["type"],
@@ -152,7 +152,7 @@ def test_failed_completion_write_preserves_pending_record(monkeypatch, tmp_path)
     _prepare_live_response(monkeypatch, tmp_path)
 
     execute = Mock(
-        side_effect=lambda action, log: (
+        side_effect=lambda action, log, **kwargs: (
             log.append(
                 {
                     "type": action["type"],
@@ -168,7 +168,7 @@ def test_failed_completion_write_preserves_pending_record(monkeypatch, tmp_path)
 
     persisted = []
 
-    def simulated_write(path, actions, success, failed, total):
+    def simulated_write(path, actions, success, failed, total, mode):
         if len(persisted) == 2:
             raise OSError("disk full")
 
@@ -225,7 +225,7 @@ def test_uncertain_action_halts_remaining_containment(monkeypatch, tmp_path):
 
     _prepare_live_response(monkeypatch, tmp_path)
 
-    def execute(action, log):
+    def execute(action, log, **kwargs):
         log.append(
             {
                 "type": action["type"],
@@ -256,7 +256,7 @@ def test_partial_action_is_not_counted_as_success(monkeypatch, tmp_path):
 
     _prepare_live_response(monkeypatch, tmp_path)
 
-    def execute(action, log):
+    def execute(action, log, **kwargs):
         log.append(
             {
                 "type": action["type"],
@@ -614,5 +614,348 @@ def test_disruptive_refusal_prevents_entire_plan_execution(
     menu.run_rapid_response()
 
     prompt.assert_called_once()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+@pytest.mark.parametrize("raw", ["all", "ALL", " all "])
+def test_competition_selection_rejects_all(raw):
+    """Refuse the blanket selection shortcut in competition mode."""
+
+    assert (
+        parse_action_selection(
+            raw,
+            5,
+            allow_all=False,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1,3", [0, 2]),
+        ("2-4", [1, 2, 3]),
+        ("", []),
+    ],
+)
+def test_competition_selection_allows_explicit_choices(raw, expected):
+    """Preserve deliberate numerical selections and cancellation."""
+
+    assert (
+        parse_action_selection(
+            raw,
+            5,
+            allow_all=False,
+        )
+        == expected
+    )
+
+
+def test_competition_selection_retries_after_all(monkeypatch):
+    actions = [
+        {"type": "block_ip"},
+        {"type": "remove_cron"},
+    ]
+
+    prompt = Mock(side_effect=["all", "2"])
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    selected = menu._select_actions(
+        actions,
+        allow_all=False,
+    )
+
+    assert selected == [actions[1]]
+    assert prompt.call_count == 2
+
+
+def test_competition_live_workflow_enforces_policy(
+    monkeypatch,
+    tmp_path,
+):
+    """Verify filtering, dispatcher policy, and persistent audit records."""
+
+    import json
+
+    from erislite.response.rapid_response import actions as response_actions
+
+    plan = _prepare_live_response(monkeypatch, tmp_path)
+
+    plan[1]["type"] = "remove_cron"
+
+    plan.extend(
+        [
+            {
+                "type": "kill_process",
+                "label": "Restricted process",
+                "data": {"pid": 1234},
+                "undo": None,
+            },
+            {
+                "type": "lock_user",
+                "label": "Restricted account",
+                "data": {"username": "example"},
+                "undo": None,
+            },
+        ]
+    )
+
+    permitted = plan[:2]
+    restricted = plan[2:]
+
+    handlers = {}
+
+    for action in plan:
+        handler = Mock(return_value=True)
+        handlers[action["type"]] = handler
+
+        monkeypatch.setitem(
+            response_actions._HANDLERS,
+            action["type"],
+            handler,
+        )
+
+    show = Mock()
+    select = Mock(side_effect=lambda available, allow_all: available)
+
+    monkeypatch.setattr(menu, "_show_actions", show)
+    monkeypatch.setattr(menu, "_select_actions", select)
+
+    execute = Mock(wraps=menu.execute_action)
+    monkeypatch.setattr(menu, "execute_action", execute)
+
+    original_write = menu._write_response_log
+
+    persisted = []
+
+    def observe_write(path, entries, success, failed, total, mode):
+        original_write(
+            path,
+            entries,
+            success,
+            failed,
+            total,
+            mode,
+        )
+
+        persisted.append(json.loads(path.read_text(encoding="utf-8")))
+
+    monkeypatch.setattr(
+        menu,
+        "_write_response_log",
+        observe_write,
+    )
+
+    menu.run_rapid_response(
+        mode=menu.ResponseMode.COMPETITION_SAFE,
+    )
+
+    select.assert_called_once_with(permitted, False)
+
+    assert show.call_args_list[0].args == (
+        restricted,
+        "Restricted by Competition Policy",
+        False,
+    )
+
+    assert show.call_args_list[1].args == (permitted,)
+
+    assert execute.call_count == 2
+
+    for invocation in execute.call_args_list:
+        assert invocation.kwargs["mode"] is menu.ResponseMode.COMPETITION_SAFE
+
+    handlers["block_ip"].assert_called_once()
+    handlers["remove_cron"].assert_called_once()
+
+    handlers["kill_process"].assert_not_called()
+    handlers["lock_user"].assert_not_called()
+
+    # Initial audit, followed by intent and outcome for each action.
+    assert len(persisted) == 5
+
+    for audit in persisted:
+        assert audit["mode"] == "live"
+        assert audit["response_policy"] == "competition_safe"
+
+    assert [audit["summary"]["pending"] for audit in persisted] == [0, 1, 0, 1, 0]
+
+    final_audit = persisted[-1]
+
+    assert final_audit["summary"]["success"] == 2
+    assert final_audit["summary"]["failed"] == 0
+
+    assert [entry["type"] for entry in final_audit["actions"]] == ["block_ip", "remove_cron"]
+
+
+@pytest.mark.parametrize(
+    "injection",
+    ["restricted", "unproposed"],
+)
+def test_competition_refuses_invalid_selected_plan(
+    monkeypatch,
+    tmp_path,
+    injection,
+):
+    """Refuse restricted or unproposed actions before audit initialization."""
+
+    plan = _prepare_live_response(monkeypatch, tmp_path)
+
+    plan[1]["type"] = "kill_process"
+
+    if injection == "restricted":
+        selected = [plan[1]]
+    else:
+        selected = [dict(plan[0])]
+
+    execute = Mock()
+    writes = Mock()
+    confirm = Mock()
+
+    monkeypatch.setattr(
+        menu,
+        "_select_actions",
+        lambda *args: selected,
+    )
+
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+
+    menu.run_rapid_response(
+        mode=menu.ResponseMode.COMPETITION_SAFE,
+    )
+
+    confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_competition_all_restricted_plan(
+    monkeypatch,
+    tmp_path,
+    dry_run,
+):
+    """Do not offer execution when every proposed action is restricted."""
+
+    plan = _prepare_live_response(monkeypatch, tmp_path)
+
+    plan[0]["type"] = "kill_process"
+    plan[1]["type"] = "lock_user"
+
+    select = Mock()
+    confirm = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "_select_actions", select)
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response(
+        dry_run=dry_run,
+        mode=menu.ResponseMode.COMPETITION_SAFE,
+    )
+
+    select.assert_not_called()
+    confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+def test_competition_dry_run_is_read_only(
+    monkeypatch,
+    tmp_path,
+):
+    """Preview permitted actions without requesting execution."""
+
+    plan = _prepare_live_response(monkeypatch, tmp_path)
+
+    plan[1]["type"] = "kill_process"
+
+    show = Mock()
+    select = Mock()
+    confirm = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "_show_actions", show)
+    monkeypatch.setattr(menu, "_select_actions", select)
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response(
+        dry_run=True,
+        mode=menu.ResponseMode.COMPETITION_SAFE,
+    )
+
+    assert show.call_args_list[0].args == (
+        [plan[1]],
+        "Restricted by Competition Policy",
+        False,
+    )
+
+    assert show.call_args_list[1].args == ([plan[0]],)
+
+    select.assert_not_called()
+    confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "choice,dry_run",
+    [
+        ("5", True),
+        ("6", False),
+    ],
+)
+def test_competition_menu_routes_selected_mode(
+    monkeypatch,
+    tmp_path,
+    choice,
+    dry_run,
+):
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    run = Mock()
+    prompt = Mock(side_effect=[choice, "0"])
+
+    monkeypatch.setattr(menu, "run_rapid_response", run)
+    monkeypatch.setattr(menu, "prompt_option", prompt)
+
+    menu.run_rapid_response_menu()
+
+    run.assert_called_once_with(
+        dry_run=dry_run,
+        mode=menu.ResponseMode.COMPETITION_SAFE,
+    )
+
+
+@pytest.mark.parametrize("mode", [None, "competition_safe"])
+def test_invalid_response_mode_aborts_before_triage(
+    monkeypatch,
+    tmp_path,
+    mode,
+):
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    triage = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "suspicious_processes", triage)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response(mode=mode)
+
+    triage.assert_not_called()
     execute.assert_not_called()
     writes.assert_not_called()

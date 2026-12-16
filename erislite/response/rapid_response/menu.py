@@ -21,6 +21,10 @@ from rich.text import Text
 
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.response.rapid_response.actions import build_action_plan, execute_action
+from erislite.response.rapid_response.policy import (
+    ResponseMode,
+    policy_allows_action,
+)
 from erislite.response.rapid_response.reconciliation import (
     ReconciliationFinding,
     reconcile_quarantine,
@@ -160,7 +164,12 @@ def _show_actions(
     console.print()
 
 
-def parse_action_selection(raw: str, count: int) -> Optional[List[int]]:
+def parse_action_selection(
+    raw: str,
+    count: int,
+    *,
+    allow_all: bool = True,
+) -> Optional[List[int]]:
     """Parse explicit action selections into zero-based indexes.
 
     Returns an empty list for no selection and None for invalid input.
@@ -175,7 +184,7 @@ def parse_action_selection(raw: str, count: int) -> Optional[List[int]]:
         return []
 
     if raw == "all":
-        return list(range(count))
+        return list(range(count)) if allow_all else None
 
     if count == 0:
         return None
@@ -217,17 +226,28 @@ def parse_action_selection(raw: str, count: int) -> Optional[List[int]]:
     return sorted(selected)
 
 
-def _select_actions(actions: Sequence[Dict]) -> List[Dict]:
-    """Ask which actions to run. Nothing runs unless the analyst names it."""
+def _select_actions(
+    actions: Sequence[Dict],
+    allow_all: bool = True,
+) -> List[Dict]:
+    """Ask the operator to explicitly select containment actions."""
+
+    instructions = (
+        "(e.g. 1,3-5, 'all', or Enter for none)" if allow_all else "(e.g. 1,3-5 or Enter for none)"
+    )
 
     while True:
         raw = Prompt.ask(
-            "[bold red]Actions to execute[/] [dim](e.g. 1,3-5, 'all', or Enter for none)[/]",
+            f"[bold red]Actions to execute[/] [dim]{instructions}[/]",
             default="",
             show_default=False,
         )
 
-        indexes = parse_action_selection(raw, len(actions))
+        indexes = parse_action_selection(
+            raw,
+            len(actions),
+            allow_all=allow_all,
+        )
 
         if indexes is not None:
             return [actions[index] for index in indexes]
@@ -320,19 +340,35 @@ def _summarize_actions(actions_log, total):
     return summary
 
 
-def _write_response_log(path, actions_log, success, failed, total) -> None:
+def _write_response_log(
+    path,
+    actions_log,
+    success,
+    failed,
+    total,
+    mode: ResponseMode = ResponseMode.STANDARD,
+) -> None:
     write_private_json(
         path,
         {
             "timestamp": now(),
             "mode": "live",
+            "response_policy": mode.value,
             "summary": _summarize_actions(actions_log, total),
             "actions": actions_log,
         },
     )
 
 
-def run_rapid_response(dry_run: bool = False) -> None:
+def run_rapid_response(
+    dry_run: bool = False,
+    *,
+    mode: ResponseMode = ResponseMode.STANDARD,
+) -> None:
+    if not isinstance(mode, ResponseMode):
+        console.print("[bold red]Invalid response policy. Rapid Response refused.[/]")
+        pause_return()
+        return
     if get_os() != "Linux":
         console.print("[yellow]Rapid Response is only supported on Linux.[/]")
         pause_return()
@@ -346,6 +382,17 @@ def run_rapid_response(dry_run: bool = False) -> None:
 
     clear_screen()
     _header("RAPID RESPONSE", "[dim]Triage and containment workflow[/]")
+
+    if mode is ResponseMode.COMPETITION_SAFE:
+        console.print(
+            Panel.fit(
+                "[bold cyan]COMPETITION SAFE MODE[/]\n"
+                "Process termination and account locking are restricted.\n"
+                "Explicit numerical action selection is required.",
+                border_style="cyan",
+                box=box.ROUNDED,
+            )
+        )
 
     if dry_run:
         console.print(
@@ -439,17 +486,53 @@ def run_rapid_response(dry_run: bool = False) -> None:
         console.print()
 
     actions = build_action_plan(procs, conns, users, crons)
+
+    if mode is ResponseMode.COMPETITION_SAFE:
+        restricted = [
+            action for action in actions if not policy_allows_action(action.get("type"), mode)
+        ]
+
+        actions = [action for action in actions if policy_allows_action(action.get("type"), mode)]
+
+        if restricted:
+            _show_actions(
+                restricted,
+                "Restricted by Competition Policy",
+                False,
+            )
+
     _show_actions(actions)
+
+    if not actions:
+        console.print(
+            "[yellow]No containment actions available under the selected response policy.[/]"
+        )
+        pause_return()
+        return
 
     if dry_run:
         console.print("[yellow]Dry run complete — no changes made.[/]")
         pause_return()
         return
 
-    selected = _select_actions(actions)
+    selected = _select_actions(
+        actions,
+        mode is ResponseMode.STANDARD,
+    )
 
     if not selected:
         console.print("[yellow]No actions selected. Rapid Response cancelled.[/]")
+        pause_return()
+        return
+
+    if any(
+        not any(action is proposed for proposed in actions)
+        or not policy_allows_action(action.get("type"), mode)
+        for action in selected
+    ):
+        console.print(
+            "[bold red]Selected action plan violates the response policy. Containment cancelled.[/]"
+        )
         pause_return()
         return
 
@@ -484,7 +567,7 @@ def run_rapid_response(dry_run: bool = False) -> None:
 
     # Establish a persistent audit record before containment.
     try:
-        _write_response_log(path, action_log, success, failed, len(selected))
+        _write_response_log(path, action_log, success, failed, len(selected), mode)
     except OSError as exc:
         console.print(
             f"[bold red]Rapid Response aborted: could not initialize audit log {path}: {exc}[/]"
@@ -506,7 +589,7 @@ def run_rapid_response(dry_run: bool = False) -> None:
         action_log.append(pending)
 
         try:
-            _write_response_log(path, action_log, success, failed, len(selected))
+            _write_response_log(path, action_log, success, failed, len(selected), mode)
         except OSError as exc:
             action_log.pop()
             audit_failed = True
@@ -517,7 +600,7 @@ def run_rapid_response(dry_run: bool = False) -> None:
         action_log.pop()
 
         previous_count = len(action_log)
-        execute_action(action, action_log)
+        execute_action(action, action_log, mode=mode)
 
         # Every attempted action must produce an audit entry.
         if len(action_log) == previous_count:
@@ -552,6 +635,7 @@ def run_rapid_response(dry_run: bool = False) -> None:
                 success,
                 failed,
                 len(selected),
+                mode,
             )
         except OSError as exc:
             audit_failed = True
@@ -776,6 +860,17 @@ def run_rapid_response_menu() -> None:
             "Reconcile Quarantine",
             "[dim]Inspect recovery artifacts (read-only)[/]",
         )
+        menu.add_row(
+            "[cyan][5][/]",
+            "Competition Safe Dry Run",
+            "[dim]Preview competition-permitted actions[/]",
+        )
+
+        menu.add_row(
+            "[yellow][6][/]",
+            "Competition Safe Live Run",
+            "[dim]Execute restricted containment workflow[/]",
+        )
         menu.add_row("", "", "")
         menu.add_row("[cyan][0][/]", "Back", "")
 
@@ -791,5 +886,15 @@ def run_rapid_response_menu() -> None:
             select_and_undo()
         elif choice == "4":
             run_quarantine_reconciliation()
+        elif choice == "5":
+            run_rapid_response(
+                dry_run=True,
+                mode=ResponseMode.COMPETITION_SAFE,
+            )
+        elif choice == "6":
+            run_rapid_response(
+                dry_run=False,
+                mode=ResponseMode.COMPETITION_SAFE,
+            )
         elif choice == "0":
             break
