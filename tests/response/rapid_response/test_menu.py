@@ -32,13 +32,13 @@ def test_parse_action_selection_invalid(raw):
 def _prepare_live_response(monkeypatch, tmp_path):
     actions = [
         {
-            "type": "test",
+            "type": "block_ip",
             "label": "First",
             "data": {"id": 1},
             "undo": None,
         },
         {
-            "type": "test",
+            "type": "block_ip",
             "label": "Second",
             "data": {"id": 2},
             "undo": None,
@@ -185,7 +185,7 @@ def test_failed_completion_write_preserves_pending_record(monkeypatch, tmp_path)
 
     assert pending["status"] == "pending"
     assert pending["undo"] is None
-    assert pending["type"] == "test"
+    assert pending["type"] == "block_ip"
 
 
 def test_summarize_actions_classifies_outcomes():
@@ -485,5 +485,134 @@ def test_dry_run_does_not_request_action_selection(
 
     select.assert_not_called()
     confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "action_type",
+    ["block_ip", "remove_cron"],
+)
+def test_standard_actions_do_not_require_typed_confirmation(
+    monkeypatch,
+    action_type,
+):
+    prompt = Mock()
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    assert menu._confirm_disruptive_actions([{"type": action_type}]) is True
+
+    prompt.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "action_type",
+    ["kill_process", "lock_user"],
+)
+@pytest.mark.parametrize(
+    "response,expected",
+    [
+        ("EXECUTE", True),
+        ("execute", False),
+        ("yes", False),
+        ("", False),
+        ("cancel", False),
+    ],
+)
+def test_disruptive_action_requires_explicit_authorization(
+    monkeypatch,
+    action_type,
+    response,
+    expected,
+):
+    prompt = Mock(return_value=response)
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    assert menu._confirm_disruptive_actions([{"type": action_type}]) is expected
+
+    prompt.assert_called_once()
+    assert prompt.call_args.kwargs["default"] == ""
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        KeyboardInterrupt(),
+        EOFError(),
+    ],
+)
+def test_disruptive_confirmation_handles_interruption(
+    monkeypatch,
+    error,
+):
+    prompt = Mock(side_effect=error)
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    assert menu._confirm_disruptive_actions([{"type": "kill_process"}]) is False
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [],
+        [{}],
+        [{"type": "unknown_action"}],
+        [
+            {"type": "block_ip"},
+            {"type": "unknown_action"},
+        ],
+    ],
+)
+def test_disruptive_confirmation_refuses_invalid_plan(
+    monkeypatch,
+    actions,
+):
+    prompt = Mock()
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    assert menu._confirm_disruptive_actions(actions) is False
+
+    prompt.assert_not_called()
+
+
+def test_mixed_plan_requires_typed_confirmation(monkeypatch):
+    prompt = Mock(return_value="EXECUTE")
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+
+    actions = [
+        {"type": "block_ip"},
+        {"type": "kill_process"},
+        {"type": "remove_cron"},
+        {"type": "lock_user"},
+    ]
+
+    assert menu._confirm_disruptive_actions(actions) is True
+
+    prompt.assert_called_once()
+
+
+def test_disruptive_refusal_prevents_entire_plan_execution(
+    monkeypatch,
+    tmp_path,
+):
+    actions = _prepare_live_response(monkeypatch, tmp_path)
+
+    actions[1]["type"] = "kill_process"
+
+    prompt = Mock(return_value="")
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu.Prompt, "ask", prompt)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response()
+
+    prompt.assert_called_once()
     execute.assert_not_called()
     writes.assert_not_called()

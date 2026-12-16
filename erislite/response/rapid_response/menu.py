@@ -235,6 +235,60 @@ def _select_actions(actions: Sequence[Dict]) -> List[Dict]:
         console.print(f"[red]Invalid selection. Use numbers from 1 to {len(actions)}.[/]")
 
 
+def _confirm_disruptive_actions(
+    actions: Sequence[Dict],
+) -> bool:
+    """Require additional authorization for disruptive actions."""
+
+    supported = (
+        "kill_process",
+        "block_ip",
+        "lock_user",
+        "remove_cron",
+    )
+
+    disruptive = (
+        "kill_process",
+        "lock_user",
+    )
+
+    if not actions:
+        return False
+
+    if any(action.get("type") not in supported for action in actions):
+        console.print("[bold red]Unsupported action selected. Containment refused.[/]")
+        return False
+
+    high_impact = [action for action in actions if action["type"] in disruptive]
+
+    if not high_impact:
+        return True
+
+    console.print(f"\n[bold yellow]HIGH-IMPACT ACTIONS ({len(high_impact)})[/]")
+
+    console.print(
+        "[yellow]Process termination and account locking may "
+        "interrupt active services or user sessions.[/]"
+    )
+
+    console.print(
+        "[yellow]Terminated processes and sessions cannot be "
+        "automatically restored by Rapid Response.[/]"
+    )
+
+    try:
+        response = Prompt.ask(
+            "[bold red]Type EXECUTE to authorize the entire "
+            "selected action plan, or Enter to cancel[/]",
+            default="",
+            show_default=False,
+        )
+    except (KeyboardInterrupt, EOFError):
+        return False
+
+    return response == "EXECUTE"
+
+
 def _summarize_actions(actions_log, total):
     """Summarize structured action outcomes."""
 
@@ -407,6 +461,13 @@ def run_rapid_response(dry_run: bool = False) -> None:
         default=False,
     ):
         console.print("[yellow]Rapid Response cancelled.[/]")
+        pause_return()
+        return
+
+    if not _confirm_disruptive_actions(selected):
+        console.print(
+            "[yellow]Rapid Response cancelled. Additional authorization was not granted.[/]"
+        )
         pause_return()
         return
 
