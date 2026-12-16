@@ -4,10 +4,10 @@
 > Current published baseline: v1.6.0
 > Next planned release: v1.7.0 — Competition Readiness
 > Roadmap started: November 23, 2026
-> Last updated: December 14, 2026
-> Status: M2 — Advanced hardening; operational acceptance pending. M3 preparation beginning.
+> Last updated: December 16, 2026
+> Status: M3 — Integration and deployment preparation; M2 operational acceptance remains pending.
 > Development branch: `dev/v1.7`
-> Recorded development checkpoint: `9e4fec2fff78fb7f0dd8c2a7c08f818ddca969cb`
+> Recorded development checkpoint: `05cac5360dbf85080d612b79c3a4666a033d47ca`
 
 ## Mission
 
@@ -20,7 +20,7 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 | Release | Focus | Status |
 | --- | --- | --- |
 | v1.6.0 | Unified findings/evidence, coverage-aware assessment, integrity validation, export improvements | Published baseline |
-| **v1.7.0** | **Competition hardening, reliability, deployment, and validation** | **In development — M2** |
+| **v1.7.0** | **Competition hardening, reliability, deployment, and validation** | **In development — M3; M2 acceptance pending** |
 | v1.8.0 | Detection expansion informed by testing and competition gaps | Deferred |
 | v1.9.0 | Broader workflow and operational improvements | Tentative |
 
@@ -49,14 +49,14 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 
 | ID | Priority | Workstream | Deliverable | Exit criteria | Progress |
 | --- | --- | --- | --- | --- | --- |
-| EL-COMP-001 | P0 | Safe response | Competition-aware safeguards for live actions | Explicit action selection and confirmation; service-impact guardrails tested | In progress — durable replay protection implemented; live validation and remaining operator safeguards pending |
-| EL-COMP-002 | P0 | Audit durability | Stop subsequent live actions after unrecoverable response log failure | Fault-injection tests verify failure behavior and preserved records | Automated durability and recovery journal safeguards validated; operational validation and residual hardening pending |
-| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | Automated identity, durability, digest enforcement, manifest lifecycle, and read-only reconciliation implemented; live interruption testing pending |
+| EL-COMP-001 | P0 | Safe response | Competition-aware safeguards for live actions | Explicit action selection and confirmation; service-impact guardrails tested | Automated operator safeguards and Competition Safe Mode implemented; critical service review and privileged validation pending |
+| EL-COMP-002 | P0 | Audit durability | Stop subsequent live actions after unrecoverable response log failure | Fault-injection tests verify failure behavior and preserved records | Automated durability, recovery journal safeguards, and response-policy audit persistence validated; operational validation and residual hardening pending |
+| EL-COMP-003 | P0 | Quarantine recovery | Harden cron quarantine and restore sequencing | Interrupted/failed operations tested; restoration evidence verified | Automated quarantine, reconciliation, compound failure, exception interruption, and SIGKILL testing validated; privileged rehearsal and residual race assessment pending |
 | EL-COMP-004 | P1 | Sweep workflow | Competition-focused profile using existing checks | Profile scope documented; test coverage and results validated | Pending validation and implementation |
 | EL-COMP-005 | P1 | Deception safety | Preflight checks for optional Odyssey listeners | No silent port conflicts; operator explicitly opts in | Pending validation and implementation |
 | EL-COMP-006 | P1 | Findings accuracy | Validate severity, coverage, and prioritization | Seeded test cases have expected findings; failed scans are visible | Pending dedicated scenario validation |
 | EL-COMP-007 | P1 | Deployment | Document and test clean/offline installation | Repeatable installation and launch on selected Linux targets | Pending |
-| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 1,205 local tests passed, 82 skipped; CI matrix and measured coverage verification pending |
+| EL-COMP-008 | P1 | Regression testing | Strengthen tests around critical security and response paths | CI passes; critical negative and error paths covered | In progress — 1,318 local tests passed, 83 skipped; Python 3.9–3.13 CI verified; measured coverage recorded; operational validation pending |
 | EL-COMP-009 | P2 | Operator handoff | Quick-start guide and concise reporting workflow | Teammate can deploy, inspect, and export evidence in rehearsal | Pending |
 | EL-COMP-010 | P2 | Performance | Benchmark quick/competition/full sweeps | Timing and resource usage recorded; bottlenecks triaged | Pending |
 
@@ -78,7 +78,16 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Undo workflow halts after a reported failure; automated workflow tests added.
 - [x] Persistent undo state and replay protection implemented and tested for completed, interrupted, and indeterminate operations.
 - [x] Response-log structure, journal schema, action indices, and action digest consistency validated for tested cases.
-- [ ] Correct undo selection bounds and action reversibility labels.
+- [x] Correct proposed-action recovery labels.
+- [x] Harden malformed and ambiguous action-selection parsing.
+- [x] Display selected actions before final confirmation.
+- [x] Require additional typed authorization for process termination and account locking.
+- [x] Implement Competition Safe Mode using a dispatcher-enforced action allowlist.
+- [x] Refuse process termination and account locking under the competition policy.
+- [x] Disable the `all` selection shortcut under the competition policy.
+- [x] Validate restricted-action presentation, cancellation, invalid plan refusal, and menu routing.
+- [ ] Review undo selection bounds separately.
+- [ ] Complete final critical service and privilege-boundary review.
 - [ ] Verify backend-specific mutation outcomes and service preservation in isolated Linux environments.
 
 ### EL-COMP-002 — Audit durability (P0)
@@ -91,6 +100,7 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Generate collision-resistant audit paths using microsecond timestamps and random identifiers.
 - [x] Record structured execution summaries, including partial, uncertain, pending, and not-executed counts.
 - [x] Persist undo intent and outcomes; require manual reconciliation of interrupted or indeterminate recovery.
+- [x] Persist the active response policy in initial, pending, and completed audit records.
 - [ ] Review publication-uncertainty handling across callers, including directory creation and retry behavior.
 - [ ] Review exclusive initial log creation and concurrent filesystem/path ownership protections.
 - [ ] Validate audit persistence and recovery after interruption on isolated systems.
@@ -119,7 +129,9 @@ Prepare ErisLITE for dependable, practical use by a defensive Blue Team in the 2
 - [x] Detect tested directory mutations, artifact substitution, and cross-artifact modifications.
 - [x] Integrate reconciliation into the Rapid Response operator menu.
 - [x] Keep reconciliation independent of automatic undo authorization.
-- [ ] Validate combined source-directory synchronization and manifest update failures.
+- [x] Validate combined source-directory synchronization and manifest update failures.
+- [x] Validate five simulated containment interruption boundaries.
+- [x] Validate five abrupt process termination boundaries using isolated subprocesses and SIGKILL.
 - [ ] Validate interrupted containment, restoration, and recovery evidence in isolated Linux environments.
 - [ ] Assess and document residual filesystem race conditions.
 - [ ] Complete operational acceptance review.
@@ -145,8 +157,14 @@ These deferrals do not grant additional recovery authorization.
 - [x] Validate all 476 Rapid Response tests.
 - [x] Run full local regression suite: 1,205 passed, 82 skipped, zero failures.
 - [x] Pass Ruff lint checks and formatting validation across 185 files.
-- [ ] Verify CI results across the maintained Python matrix; record any unsupported environments or skips.
-- [ ] Measure coverage and identify remaining critical negative/error paths.
+- [x] Add 113 passing regression cases during the December 16 development session.
+- [x] Validate 589 Rapid Response tests, including 105 operator menu tests.
+- [x] Validate 22 competition policy tests and 17 competition workflow regression cases.
+- [x] Run full local regression suite: 1,318 passed, 83 skipped, zero failures.
+- [x] Pass Ruff linting and formatting validation across 188 files.
+- [x] Verify successful CI jobs for Python 3.9, 3.10, 3.11, 3.12, and 3.13.
+- [x] Record measured statement coverage of 60.77% from the Python 3.9 CI job.
+- [ ] Review measured coverage and identify remaining critical negative/error paths.
 - [ ] Complete isolated-system integration and operational validation.
 
 ## Schedule and milestones
@@ -154,8 +172,8 @@ These deferrals do not grant additional recovery authorization.
 | Window | Milestone | Expected output | Progress |
 | --- | --- | --- | --- |
 | Nov 23–29, 2026 | M1 — Baseline audit and test inventory | Source audit, issue list, reproducible test baseline | Largely complete; measured coverage and baseline audit linkage outstanding |
-| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **Advanced hardening** — automated quarantine reconciliation validated; operational acceptance pending |
-| Dec 14–20, 2026 | M3 — Integration and deployment validation | Candidate build, install/launch checks, operator documentation | Preparation beginning; outstanding M2 acceptance requirements remain release-blocking |
+| Nov 30–Dec 13, 2026 | M2 — Critical hardening | P0 issues addressed and regression tests added | **Implementation checkpoint reached** — automated quarantine and operator safeguards validated; operational acceptance pending |
+| Dec 14–20, 2026 | M3 — Integration and deployment validation | Candidate build, install/launch checks, operator documentation | In progress — Competition Safe Mode implemented; deployment, remaining safety review, and M2 acceptance requirements outstanding |
 | **Dec 21–27, 2026** | **M4 — Competition rehearsal** | **Testable candidate on isolated Linux hosts, scenario findings, benchmark records** | Pending |
 | After rehearsal, before competition | M5 — Release and NCAE submission | Public tagged build, disclosed custom resources, staff approval request | Pending |
 | After competition | M6 — Retrospective (secondary milestone) | Lessons learned, false-positive and operational findings, v1.8 backlog | Pending |
@@ -181,17 +199,28 @@ Dates are planning targets, not confirmed competition deadlines. The Christmas-w
 | D3-03D.6 | Mandatory recovery digest enforcement | Automated validation passed |
 | D3-03D.7A | Recovery manifest lifecycle | Automated validation passed |
 | D3-03D.7B | Read-only quarantine reconciliation | Automated validation passed |
-| D3-03D.8 | Live interruption and recovery testing | Next |
+| D3-03D.8A | Compound failure and simulated interruption testing | Automated validation passed |
+| D3-03D.8B | Abrupt process termination testing | Automated validation passed |
+| D3-03D.8C | Live interruption and recovery testing | Pending |
 | D3-03E | Privileged Linux integration | Pending |
-| D3-04 | Remaining containment and operator safeguards | Pending |
+| D3-04A | Operator selection and authorization safeguards | Automated validation passed |
+| D3-04B | Competition Safe Mode | Automated validation passed |
+| D3-04C | Remaining critical service and privilege-boundary review | Pending |
 | D4 | Release preparation and validation | Pending |
 
 ### Remaining planning windows
 
-- Dec 14: Establish automated quarantine hardening checkpoint.
-- Dec 15–17: Live interruption testing, privileged integration, and remaining P0 safeguards.
-- Dec 18–20: Documentation, packaging, offline deployment validation, and candidate preparation.
+- Dec 14–16: Establish automated quarantine and operator-safety checkpoints.
+- Dec 17: Review remaining critical service, privilege-boundary, audit, and recovery risks.
+- Dec 18: Review and implement the competition Threat Sweep preset if justified.
+- Dec 19: Deployment documentation, packaging, and offline operation validation.
+- Dec 20: Candidate preparation and final pre-rehearsal regression testing.
 - Dec 21–27: Competition rehearsal.
+
+**Feature freeze:** Major Rapid Response feature development is
+frozen at the December 16 implementation checkpoint. Further
+changes are limited to safety defects, operational validation,
+documentation, and rehearsal findings.
 
 Dates remain planning targets. P0 defects take precedence over schedule and feature additions. M3 preparation may overlap with outstanding M2 acceptance work.
 
@@ -345,6 +374,105 @@ Protected runtime directory permission warnings were reported by Git. No outstan
 
 **Next development checkpoint:** D3-03D.8 — Live interruption and recovery testing.
 
+### December 16, 2026 — M2/M3 implementation checkpoint
+
+Development continued in GitHub Codespaces using Python 3.14.2
+on `dev/v1.7`.
+
+Recorded development checkpoint:
+[`05cac53`](https://github.com/Herrpeiper/erislite/commit/05cac5360dbf85080d612b79c3a4666a033d47ca).
+
+#### Implementation evidence
+
+- Combined source-directory synchronization and recovery manifest
+  update failure testing.
+- Simulated interruption testing at five quarantine boundaries.
+- Actual subprocess termination using SIGKILL at five quarantine
+  boundaries.
+- Preservation and read-only inspection of surviving recovery
+  evidence.
+- Accurate proposed-action recovery classifications.
+- Strict malformed and ambiguous action-selection rejection.
+- Selected-action preview before final authorization.
+- Additional typed authorization for process termination and
+  account locking.
+- Refusal of unsupported action types and invalid selected plans.
+- Competition Safe Mode with dispatcher-level action restrictions.
+- Competition-specific live and dry-run menu entries.
+- Persistent response-policy identification throughout audit
+  initialization, intent recording, and completed outcomes.
+
+#### December 16 commits
+
+| Commit | Description | Workstreams |
+| --- | --- | --- |
+| [b424dc2](https://github.com/Herrpeiper/erislite/commit/b424dc2) | Validate quarantine interruption and compound failures | EL-COMP-003/008 |
+| [51578ae](https://github.com/Herrpeiper/erislite/commit/51578ae) | Validate quarantine recovery after abrupt termination | EL-COMP-003/008 |
+| [b72881a](https://github.com/Herrpeiper/erislite/commit/b72881a) | Strengthen operator selection and confirmation safeguards | EL-COMP-001/008 |
+| [b19bec6](https://github.com/Herrpeiper/erislite/commit/b19bec6) | Require explicit authorization for disruptive actions | EL-COMP-001/008 |
+| [05cac53](https://github.com/Herrpeiper/erislite/commit/05cac53) | Implement competition safe mode | EL-COMP-001/002/008 |
+
+#### Validation results
+
+| Metric | Start | End |
+| --- | ---: | ---: |
+| Full local regression tests passed | 1,205 | 1,318 |
+| Tests skipped | 82 | 83 |
+| Rapid Response tests | 476 | 589 |
+| Operator menu tests | 26 | 105 |
+| Test failures | 0 | 0 |
+| Ruff lint violations | 0 | 0 |
+| Formatted files | 185 | 188 |
+
+- New passing regression cases: 113.
+- Full regression suite growth: approximately 9.4%.
+- Rapid Response regression growth: approximately 23.7%.
+- Final local full-suite runtime: 21.98 seconds.
+- Competition Safe Mode regression cases: 39.
+
+#### Independently verified CI evidence
+
+[GitHub Actions CI run #224](https://github.com/Herrpeiper/erislite/actions/runs/49924359733)
+completed successfully against the recorded checkpoint.
+
+| Environment | Result |
+| --- | --- |
+| Python 3.9 | Passed |
+| Python 3.10 | Passed |
+| Python 3.11 | Passed |
+| Python 3.12 | Passed |
+| Python 3.13 | Passed |
+
+The Python 3.9.25 job reported 1,318 passing tests, 83 skips,
+and 60.77% overall statement coverage. Quarantine reconciliation
+reported 94% statement coverage.
+
+#### Evidence boundaries
+
+Local regression results are maintainer-reported. CI status and
+the Python 3.9 coverage results were independently inspected
+through GitHub.
+
+Actual process termination testing does not establish power-loss
+durability or kernel-crash recovery.
+
+Competition Safe Mode permits firewall blocking and cron quarantine
+while restricting process termination and account locking.
+Permitted action types can still affect services.
+
+The policy is an operational restriction, not a privilege-isolation
+boundary. Standard mode remains available, and privileged callers
+can invoke action handlers directly.
+
+The competition workflow tests use mocked containment handlers.
+Live firewall behavior, service preservation, privileged recovery,
+and complete operational acceptance remain outstanding.
+
+Protected runtime directory permission warnings remain reported.
+
+**Next development checkpoint:** D3-04C — Final critical service
+and privilege-boundary review, followed by M3 deployment validation.
+
 ## Release acceptance criteria
 
 The v1.7.0 candidate is ready for competition submission when all required criteria below are met:
@@ -354,8 +482,8 @@ The v1.7.0 candidate is ready for competition submission when all required crite
 - [ ] Any new competition preset is tested and documented. — Pending if introduced.
 - [ ] Scan failures and permission gaps are reported as incomplete coverage, not clean security results. — Dedicated scenario validation pending.
 - [ ] Live containment safeguards and audit failures are validated using isolated test systems. — Automated fault-injection evidence recorded; live validation pending.
-- [ ] Restore/undo paths are tested where supported; irreversible actions are clearly identified. — Automated replay protection and quarantine safeguards validated; display correction and live recovery validation pending.
-- [ ] CI passes across the maintained Python matrix. — Not yet verified for this checkpoint.
+- [ ] Restore/undo paths are tested where supported; irreversible actions are clearly identified. — Automated recovery safeguards and proposed-action recovery labels validated; live recovery validation pending.
+- [ ] CI passes across the maintained Python matrix. — Verified for the December 16 development checkpoint; repeat for the final candidate.
 - [ ] Clean installation and offline execution are tested on selected Linux distributions. — Pending.
 - [ ] Findings can be reviewed and exported without exposing unintended sensitive information. — Validation pending.
 - [ ] The team completes at least one timed defensive rehearsal without unintended service disruption. — Pending.
@@ -415,4 +543,4 @@ No submission or approval is established by this update.
 
 ---
 
-_Last updated: December 14, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
+_Last updated: December 16, 2026. This roadmap is a working plan and should be revised as tests uncover new evidence. No release or competition approval is implied by the development checkpoint._
