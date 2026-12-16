@@ -1170,3 +1170,348 @@ def test_quarantine_initial_publication_failure(
 
         assert metadata["status"] == "prepared"
         assert metadata["sha256"] == hashlib.sha256(content).hexdigest()
+
+
+@pytest.mark.parametrize("publication_occurred", [False, True])
+def test_quarantine_combined_sync_and_manifest_failure(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    publication_occurred,
+):
+    """Preserve recovery evidence when both durability operations fail."""
+
+    from erislite.response.rapid_response import reconciliation
+    from erislite.security.safe_io import PublicationUncertainError
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    content = b"# original cron job\n"
+
+    source.write_bytes(content)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(actions, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(reconciliation, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(actions.utils, "QUARANTINE_DIR", quarantine)
+
+    action_data = cron_action_data(source)
+
+    parent_info = cron_dir.stat()
+    parent_identity = (
+        parent_info.st_dev,
+        parent_info.st_ino,
+    )
+
+    original_fsync = os.fsync
+    original_write = actions.write_private_json
+
+    sync_attempts = []
+    manifest_states = []
+
+    def controlled_fsync(fd):
+        info = os.fstat(fd)
+
+        if (info.st_dev, info.st_ino) == parent_identity:
+            sync_attempts.append(not source.exists())
+
+            raise OSError(
+                errno.EIO,
+                "Simulated source directory sync failure",
+            )
+
+        return original_fsync(fd)
+
+    def controlled_write(path, data, *args, **kwargs):
+        status = data["status"]
+        manifest_states.append(status)
+
+        if status == "prepared":
+            assert source.exists()
+            return original_write(path, data, *args, **kwargs)
+
+        if status == "uncertain":
+            assert not source.exists()
+
+            if publication_occurred:
+                original_write(path, data, *args, **kwargs)
+
+                raise PublicationUncertainError("Simulated manifest publication uncertainty")
+
+            raise OSError("Simulated manifest update failure")
+
+        pytest.fail(f"Unexpected manifest state: {status}")
+
+    monkeypatch.setattr(
+        actions.os,
+        "fsync",
+        controlled_fsync,
+    )
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        controlled_write,
+    )
+
+    log = []
+
+    success = actions.execute_action(
+        {
+            "type": "remove_cron",
+            "data": action_data,
+        },
+        log,
+    )
+
+    assert success is False
+    assert len(log) == 1
+    assert not source.exists()
+    assert sync_attempts == [True]
+    assert manifest_states == ["prepared", "uncertain"]
+
+    entry = log[0]
+
+    assert entry["status"] == "uncertain"
+    assert entry["undo"] is not None
+    assert "synchronization failed" in entry["result"].lower()
+    assert "manifest update also failed" in entry["result"].lower()
+    assert "simulated source directory sync failure" in entry["result"].lower()
+
+    expected_error = (
+        "simulated manifest publication uncertainty"
+        if publication_occurred
+        else "simulated manifest update failure"
+    )
+
+    assert expected_error in entry["result"].lower()
+    assert undo._is_undo_eligible(entry) is False
+
+    recovery = entry["undo"]
+
+    backup = quarantine / os.path.basename(recovery["source"])
+    manifest = backup.with_name(backup.name + ".recovery.json")
+
+    assert backup.exists()
+    assert backup.read_bytes() == content
+    assert recovery["destination"] == str(source)
+    assert recovery["sha256"] == hashlib.sha256(content).hexdigest()
+
+    assert manifest.exists()
+
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+
+    expected_status = "uncertain" if publication_occurred else "prepared"
+
+    assert metadata["status"] == expected_status
+    assert metadata["sha256"] == recovery["sha256"]
+    assert metadata["source"] == str(source)
+    assert metadata["backup"] == str(backup)
+
+    # Verify that read-only reconciliation reports the
+    # observable state without authorizing restoration.
+    findings = reconciliation.reconcile_quarantine(quarantine)
+
+    assert len(findings) == 1
+
+    finding = findings[0]
+
+    expected_classification = "uncertain" if publication_occurred else "interrupted"
+
+    assert finding.classification == expected_classification
+    assert finding.manifest_status == expected_status
+    assert finding.source_status == "absent"
+    assert finding.integrity_verified is True
+    assert finding.requires_review is True
+
+    # Reconciliation must leave recovery evidence intact.
+    assert not source.exists()
+    assert backup.read_bytes() == content
+    assert json.loads(manifest.read_text(encoding="utf-8")) == metadata
+
+
+@pytest.mark.parametrize(
+    "phase,expected_classification,source_present",
+    [
+        ("backup_published", "orphaned_backup", True),
+        ("manifest_prepared", "interrupted", True),
+        ("source_removed", "interrupted", False),
+        ("directory_synchronized", "interrupted", False),
+        ("manifest_contained", "consistent", False),
+    ],
+)
+def test_quarantine_interruption_preserves_recovery_evidence(
+    tmp_path,
+    monkeypatch,
+    cron_action_data,
+    phase,
+    expected_classification,
+    source_present,
+):
+    """Preserve recovery evidence across interrupted containment."""
+
+    from erislite.response.rapid_response import reconciliation
+
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir(mode=0o700)
+
+    quarantine = tmp_path / "quarantine"
+    quarantine.mkdir(mode=0o700)
+
+    source = cron_dir / "job"
+    content = b"# original cron job\n"
+
+    source.write_bytes(content)
+    source.chmod(0o666)
+
+    monkeypatch.setattr(actions, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(reconciliation, "CRON_DIRS", (str(cron_dir),))
+    monkeypatch.setattr(actions.utils, "QUARANTINE_DIR", quarantine)
+
+    action_data = cron_action_data(source)
+
+    parent_info = cron_dir.stat()
+    parent_identity = (
+        parent_info.st_dev,
+        parent_info.st_ino,
+    )
+
+    original_backup = actions.write_private_bytes
+    original_manifest = actions.write_private_json
+    original_fsync = os.fsync
+
+    interruptions = []
+
+    def interrupt(point):
+        interruptions.append(point)
+        raise KeyboardInterrupt(f"Simulated interruption: {point}")
+
+    def controlled_backup(path, data, *args, **kwargs):
+        result = original_backup(path, data, *args, **kwargs)
+
+        if phase == "backup_published":
+            interrupt(phase)
+
+        return result
+
+    def controlled_manifest(path, data, *args, **kwargs):
+        result = original_manifest(path, data, *args, **kwargs)
+
+        if phase == "manifest_prepared" and data["status"] == "prepared":
+            interrupt(phase)
+
+        if phase == "manifest_contained" and data["status"] == "contained":
+            interrupt(phase)
+
+        return result
+
+    def controlled_fsync(fd):
+        info = os.fstat(fd)
+
+        is_source_directory = (
+            info.st_dev,
+            info.st_ino,
+        ) == parent_identity
+
+        if is_source_directory and phase == "source_removed":
+            assert not source.exists()
+            interrupt(phase)
+
+        result = original_fsync(fd)
+
+        if is_source_directory and phase == "directory_synchronized":
+            assert not source.exists()
+            interrupt(phase)
+
+        return result
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_bytes",
+        controlled_backup,
+    )
+
+    monkeypatch.setattr(
+        actions,
+        "write_private_json",
+        controlled_manifest,
+    )
+
+    monkeypatch.setattr(
+        actions.os,
+        "fsync",
+        controlled_fsync,
+    )
+
+    log = []
+
+    with pytest.raises(
+        KeyboardInterrupt,
+        match="Simulated interruption",
+    ):
+        actions.execute_action(
+            {
+                "type": "remove_cron",
+                "data": action_data,
+            },
+            log,
+        )
+
+    assert interruptions == [phase]
+
+    # No completed action record should be published by the
+    # dispatcher after an interrupted execution.
+    assert log == []
+
+    assert source.exists() is source_present
+
+    if source_present:
+        assert source.read_bytes() == content
+
+    backups = [item for item in quarantine.iterdir() if not item.name.endswith(".recovery.json")]
+
+    manifests = list(quarantine.glob("*.recovery.json"))
+
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == content
+
+    if phase == "backup_published":
+        assert manifests == []
+
+    else:
+        assert len(manifests) == 1
+
+        metadata = json.loads(manifests[0].read_text(encoding="utf-8"))
+
+        expected_status = "contained" if phase == "manifest_contained" else "prepared"
+
+        assert metadata["status"] == expected_status
+        assert metadata["sha256"] == hashlib.sha256(content).hexdigest()
+        assert metadata["source"] == str(source)
+        assert metadata["backup"] == str(backups[0])
+
+    # Inspect the artifacts left by the interrupted operation.
+    before = {item.name: item.read_bytes() for item in quarantine.iterdir()}
+
+    findings = reconciliation.reconcile_quarantine(quarantine)
+
+    assert len(findings) == 1
+
+    finding = findings[0]
+
+    assert finding.classification == expected_classification
+    assert finding.requires_review is True
+    assert finding.integrity_verified is (phase != "backup_published")
+
+    if phase != "backup_published":
+        assert finding.source_status == ("present" if source_present else "absent")
+
+    after = {item.name: item.read_bytes() for item in quarantine.iterdir()}
+
+    assert before == after
+    assert source.exists() is source_present
