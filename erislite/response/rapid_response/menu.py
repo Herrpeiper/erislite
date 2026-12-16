@@ -100,31 +100,74 @@ def _show_connections(conns) -> None:
     console.print()
 
 
-def _show_actions(actions) -> None:
+def _action_recovery_label(action: Dict) -> str:
+    """Describe potential recovery before an action is executed."""
+
+    labels = {
+        "kill_process": "No automatic recovery",
+        "block_ip": "Conditional firewall rule removal",
+        "lock_user": "Password unlock only; sessions not restored",
+        "remove_cron": "Conditional verified file restore",
+    }
+
+    return labels.get(
+        action.get("type"),
+        "Recovery unknown",
+    )
+
+
+def _show_actions(
+    actions,
+    title: str = "Proposed Actions",
+    numbered: bool = True,
+) -> None:
     table = Table(
-        title=f"[italic cyan]Proposed Actions ({len(actions)})[/]",
+        title=f"[italic cyan]{title} ({len(actions)})[/]",
         box=box.SIMPLE_HEAVY,
         header_style="bold cyan",
         show_edge=False,
         padding=(0, 1),
     )
-    table.add_column("#", style="cyan", justify="right")
+
+    if numbered:
+        table.add_column("#", style="cyan", justify="right")
+
     table.add_column("Action", style="white")
-    table.add_column("Recovery", no_wrap=True)
+    table.add_column("Potential Recovery")
 
     for index, action in enumerate(actions, start=1):
-        recovery = "[green]Reversible[/]" if action["undo"] else "[yellow]Irreversible[/]"
-        table.add_row(str(index), action["label"], recovery)
+        recovery = _action_recovery_label(action)
+
+        if numbered:
+            table.add_row(
+                str(index),
+                action["label"],
+                recovery,
+            )
+        else:
+            table.add_row(
+                action["label"],
+                recovery,
+            )
 
     console.print(table)
+
+    console.print(
+        "[dim]Recovery availability depends on execution outcome, "
+        "verified recovery records, and current system state.[/]"
+    )
+
     console.print()
 
 
 def parse_action_selection(raw: str, count: int) -> Optional[List[int]]:
-    """Parse "1,3-5", "all" or "" into zero-based action indexes.
+    """Parse explicit action selections into zero-based indexes.
 
     Returns an empty list for no selection and None for invalid input.
     """
+
+    if type(count) is not int or count < 0:
+        return None
 
     raw = raw.strip().lower()
 
@@ -134,20 +177,39 @@ def parse_action_selection(raw: str, count: int) -> Optional[List[int]]:
     if raw == "all":
         return list(range(count))
 
+    if count == 0:
+        return None
+
     selected = set()
+    max_digits = len(str(count))
 
-    for part in raw.replace(" ", "").split(","):
-        if not part:
-            continue
+    for part in raw.split(","):
+        bounds = [bound.strip() for bound in part.split("-")]
 
-        bounds = part.split("-")
-
-        if len(bounds) > 2 or not all(bound.isdigit() for bound in bounds):
+        if len(bounds) > 2:
             return None
 
-        start, end = int(bounds[0]), int(bounds[-1])
+        values = []
 
-        if start < 1 or end > count or start > end:
+        for bound in bounds:
+            if not bound.isascii() or not bound.isdecimal():
+                return None
+
+            normalized = bound.lstrip("0")
+
+            if not normalized or len(normalized) > max_digits:
+                return None
+
+            value = int(normalized)
+
+            if not 1 <= value <= count:
+                return None
+
+            values.append(value)
+
+        start, end = values[0], values[-1]
+
+        if start > end:
             return None
 
         selected.update(range(start - 1, end))
@@ -336,6 +398,8 @@ def run_rapid_response(dry_run: bool = False) -> None:
         console.print("[yellow]No actions selected. Rapid Response cancelled.[/]")
         pause_return()
         return
+
+    _show_actions(selected, "Selected Actions", False)
 
     if not Confirm.ask(
         f"[bold red]Execute {len(selected)} selected action(s)?[/] "

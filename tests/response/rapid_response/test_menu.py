@@ -300,3 +300,190 @@ def test_missing_action_record_halts_containment(monkeypatch, tmp_path):
     assert audit["summary"]["not_executed"] == 1
     assert audit["actions"][0]["status"] == "uncertain"
     assert audit["actions"][0]["undo"] is None
+
+
+@pytest.mark.parametrize(
+    "action_type,expected",
+    [
+        ("kill_process", "No automatic recovery"),
+        ("block_ip", "Conditional firewall rule removal"),
+        (
+            "lock_user",
+            "Password unlock only; sessions not restored",
+        ),
+        ("remove_cron", "Conditional verified file restore"),
+        ("unknown_action", "Recovery unknown"),
+    ],
+)
+@pytest.mark.parametrize("undo_data", [None, ["example-undo"]])
+def test_action_recovery_label(action_type, expected, undo_data):
+    """Describe potential recovery independently of planned undo data."""
+
+    action = {
+        "type": action_type,
+        "undo": undo_data,
+    }
+
+    assert menu._action_recovery_label(action) == expected
+
+
+def test_action_recovery_label_missing_type():
+    """Do not imply recovery support for malformed actions."""
+
+    assert menu._action_recovery_label({}) == "Recovery unknown"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "1,,2",
+        "1,",
+        ",1",
+        ",",
+        "1, ,2",
+        "1 2",
+        "1\t2",
+        "¹",
+        "²",
+        "１",
+        "١",
+        "9" * 5000,
+        "1-" + "9" * 5000,
+    ],
+)
+def test_parse_action_selection_rejects_malformed_input(raw):
+    """Reject ambiguous or unsupported action selections."""
+
+    assert parse_action_selection(raw, 20) is None
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("1 - 3", [0, 1, 2]),
+        (" 1 , 3 - 5 ", [0, 2, 3, 4]),
+        ("01,003", [0, 2]),
+        ("1-3,2-4", [0, 1, 2, 3]),
+        ("ALL", [0, 1, 2, 3, 4]),
+    ],
+)
+def test_parse_action_selection_preserves_valid_input(raw, expected):
+    """Preserve supported explicit selection syntax."""
+
+    assert parse_action_selection(raw, 5) == expected
+
+
+@pytest.mark.parametrize(
+    "count",
+    [
+        -1,
+        None,
+        True,
+        "5",
+        2.5,
+    ],
+)
+def test_parse_action_selection_rejects_invalid_count(count):
+    """Reject invalid action counts."""
+
+    assert parse_action_selection("all", count) is None
+
+
+@pytest.mark.parametrize("raw", ["", "none", "0", "all"])
+def test_parse_action_selection_empty_plan(raw):
+    """Allow cancellation when no actions are available."""
+
+    assert parse_action_selection(raw, 0) == []
+
+
+def test_parse_action_selection_rejects_unavailable_action():
+    assert parse_action_selection("1", 0) is None
+
+
+def test_selected_actions_displayed_before_confirmation(
+    monkeypatch,
+    tmp_path,
+):
+    actions = _prepare_live_response(monkeypatch, tmp_path)
+
+    selected = [actions[1]]
+
+    show = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "_show_actions", show)
+    monkeypatch.setattr(menu, "_select_actions", lambda *a: selected)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    def confirm(*args, **kwargs):
+        assert show.call_count == 2
+
+        assert show.call_args_list[0].args == (actions,)
+
+        assert show.call_args_list[1].args == (
+            selected,
+            "Selected Actions",
+            False,
+        )
+
+        assert kwargs["default"] is False
+
+        execute.assert_not_called()
+        writes.assert_not_called()
+
+        return False
+
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+
+    menu.run_rapid_response()
+
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+def test_empty_selection_does_not_request_confirmation(
+    monkeypatch,
+    tmp_path,
+):
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    confirm = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "_select_actions", lambda *a: [])
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response()
+
+    confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
+
+
+def test_dry_run_does_not_request_action_selection(
+    monkeypatch,
+    tmp_path,
+):
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    select = Mock()
+    confirm = Mock()
+    execute = Mock()
+    writes = Mock()
+
+    monkeypatch.setattr(menu, "_select_actions", select)
+    monkeypatch.setattr(menu.Confirm, "ask", confirm)
+    monkeypatch.setattr(menu, "execute_action", execute)
+    monkeypatch.setattr(menu, "_write_response_log", writes)
+
+    menu.run_rapid_response(dry_run=True)
+
+    select.assert_not_called()
+    confirm.assert_not_called()
+    execute.assert_not_called()
+    writes.assert_not_called()
