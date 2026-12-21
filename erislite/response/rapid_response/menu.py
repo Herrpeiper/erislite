@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Set
 
 from rich import box
 from rich.panel import Panel
@@ -20,7 +20,13 @@ from rich.table import Table
 from rich.text import Text
 
 from erislite.config.settings import APP_NAME, APP_VERSION
-from erislite.response.rapid_response.actions import build_action_plan, execute_action
+from erislite.network.firewall import canonical_ip
+from erislite.response.rapid_response.actions import (
+    build_action_plan,
+    clear_operator_override,
+    execute_action,
+    set_operator_override,
+)
 from erislite.response.rapid_response.policy import (
     ResponseMode,
     policy_allows_action,
@@ -31,11 +37,12 @@ from erislite.response.rapid_response.reconciliation import (
 )
 from erislite.response.rapid_response.triage import (
     flagged_users,
+    operator_source_ips,
     suspicious_connections,
     suspicious_processes,
     writable_crons,
 )
-from erislite.response.rapid_response.undo import select_and_undo
+from erislite.response.rapid_response.undo import _format_undo, select_and_undo
 from erislite.response.rapid_response.utils import log_path, now
 from erislite.security.safe_io import write_private_json
 from erislite.ui.console import console
@@ -360,7 +367,66 @@ def _write_response_log(
     )
 
 
+def _establish_operator_identity(dry_run: bool) -> Optional[Set[str]]:
+    """Return the IPs to protect from blocking, or None if the operator cancels.
+
+    Raises RuntimeError when SSH inspection itself fails.
+    """
+
+    detected = {canonical_ip(ip) or ip for ip in operator_source_ips()}
+
+    if detected:
+        return detected
+
+    console.print(
+        "[yellow]No SSH session found in ErisLITE's process ancestry. "
+        "This is normal inside tmux, screen or at the console.[/]"
+    )
+
+    if dry_run:
+        console.print("[dim]A live run will ask for your source IP before blocking.[/]\n")
+        return set()
+
+    while True:
+        raw = Prompt.ask(
+            "[bold]Your source IP(s), comma-separated, 'console' if local, or Enter to cancel[/]",
+            default="",
+            show_default=False,
+        ).strip()
+
+        if not raw:
+            return None
+
+        if raw.lower() == "console":
+            set_operator_override(set(), console_confirmed=True)
+            return set()
+
+        ips = {canonical_ip(part) for part in raw.split(",")}
+
+        if None in ips:
+            console.print("[red]One or more addresses are invalid.[/]")
+            continue
+
+        set_operator_override(ips, console_confirmed=False)
+        return ips
+
+
 def run_rapid_response(
+    dry_run: bool = False,
+    *,
+    mode: ResponseMode = ResponseMode.STANDARD,
+) -> None:
+    """Run Rapid Response and never carry an operator IP override into the next run."""
+
+    clear_operator_override()
+
+    try:
+        _run_rapid_response(dry_run, mode=mode)
+    finally:
+        clear_operator_override()
+
+
+def _run_rapid_response(
     dry_run: bool = False,
     *,
     mode: ResponseMode = ResponseMode.STANDARD,
@@ -412,11 +478,23 @@ def run_rapid_response(
         )
 
     console.print()
+
+    try:
+        protected = _establish_operator_identity(dry_run)
+    except RuntimeError as exc:
+        conns, conn_error = [], f"Operator SSH inspection failed: {exc}"
+    else:
+        if protected is None:
+            console.print("[yellow]Rapid Response cancelled.[/]")
+            pause_return()
+            return
+
+        conns, conn_error = suspicious_connections(protected_ips=protected)
+
     console.print("[dim]Running triage scan...[/]")
     console.print()
 
     procs = suspicious_processes()
-    conns, conn_error = suspicious_connections()
     users, review_users, user_error = flagged_users()
     crons, cron_errors = writable_crons()
 
@@ -673,6 +751,18 @@ def run_rapid_response(
         console.print(
             "[yellow]Review system state and recovery records before taking further action.[/]"
         )
+
+        manual = [
+            entry
+            for entry in action_log
+            if entry.get("undo") and entry.get("status") in {"succeeded", "partial"}
+        ]
+
+        if manual:
+            console.print("[bold yellow]Record these. Undo cannot replay them from the log:[/]")
+
+            for entry in manual:
+                console.print(f"  [yellow]•[/] {entry['type']}: {_format_undo(entry['undo'])}")
     else:
         console.print(f"[dim]Log saved:[/] [white]{path}[/]")
 

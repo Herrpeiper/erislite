@@ -2,6 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
+import pytest
 
 from erislite.response.rapid_response import actions
 
@@ -1938,3 +1939,20 @@ def test_session_termination_timeout_preserves_confirmed_undo(monkeypatch):
     assert result is False
     assert log[0]["status"] == "uncertain"
     assert log[0]["undo"] == ["usermod", "-U", "testuser"]
+
+
+@pytest.mark.parametrize(
+    "output, expected",
+    [
+        ("eve P 12/01/2026 0 99999 7 -1", "unlocked"),
+        ("eve PS 2026-12-01 0 99999 7 -1 (Password set, SHA512 crypt.)", "unlocked"),
+        ("eve L 12/01/2026 0 99999 7 -1", "locked"),
+        ("eve LK 2026-12-01 0 99999 7 -1 (Password locked.)", "locked"),
+        ("eve NP 2026-12-01 0 99999 7 -1", "passwordless"),
+    ],
+)
+def test_password_lock_state_formats(monkeypatch, output, expected):
+    monkeypatch.setattr(actions, "have", lambda cmd: True)
+    monkeypatch.setattr(actions, "run_cmd", lambda args: (0, output, ""))
+
+    assert actions._password_lock_state("eve") == (expected, "")

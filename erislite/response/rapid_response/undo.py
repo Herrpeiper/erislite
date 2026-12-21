@@ -26,6 +26,7 @@ from erislite.network.firewall import build_ip_block_commands
 from erislite.response.rapid_response import undo_journal, utils
 from erislite.response.rapid_response.triage import CRON_DIRS
 from erislite.response.rapid_response.utils import (
+    LEGACY_LOG_DIR,
     LOG_DIR,
     CommandOutcomeUncertain,
     run_cmd,
@@ -38,6 +39,20 @@ from erislite.ui.console import console
 from erislite.ui.utils import clear_screen, pause_return
 
 MAX_RESPONSE_LOG_BYTES = 4 * 1024 * 1024
+
+
+def _legacy_log_notice() -> None:
+    try:
+        legacy = sorted(LEGACY_LOG_DIR.glob("rapid_response_*.json"))
+    except OSError:
+        return
+
+    if legacy and LEGACY_LOG_DIR != LOG_DIR:
+        console.print(
+            f"[yellow]{len(legacy)} log(s) from ErisLITE 1.6 or earlier are in "
+            f"{LEGACY_LOG_DIR}. They are not offered for automatic undo. "
+            "Review them and reverse those actions manually.[/]\n"
+        )
 
 
 def _format_undo(undo) -> str:
@@ -552,13 +567,14 @@ def select_and_undo() -> None:
     choice = Prompt.ask(
         "\n[cyan]Select a log[/] [dim](0 to cancel)[/]",
         default="0",
-    )
+    ).strip()
 
     if choice == "0":
         return
 
-    try:
-        run_undo(logs[int(choice) - 1])
-    except (ValueError, IndexError):
-        console.print("[red]Invalid selection.[/]")
+    if not (choice.isascii() and choice.isdecimal()) or not 1 <= int(choice) <= len(logs):
+        console.print(f"[red]Invalid selection. Use 1 to {len(logs)}.[/]")
         pause_return()
+        return
+
+    run_undo(logs[int(choice) - 1])

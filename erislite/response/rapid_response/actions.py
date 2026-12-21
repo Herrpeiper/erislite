@@ -58,6 +58,19 @@ PROTECTED_SHELLS = {
     "/usr/bin/false",
 }
 
+_OPERATOR_IP_OVERRIDE: Set[str] = set()
+_OPERATOR_CONSOLE_CONFIRMED = False
+
+
+def set_operator_override(ips: Set[str], console_confirmed: bool) -> None:
+    global _OPERATOR_IP_OVERRIDE, _OPERATOR_CONSOLE_CONFIRMED
+    _OPERATOR_IP_OVERRIDE = {canonical_ip(ip) or ip for ip in ips}
+    _OPERATOR_CONSOLE_CONFIRMED = console_confirmed
+
+
+def clear_operator_override() -> None:
+    set_operator_override(set(), False)
+
 
 # ---------------------------------------------------------------------------
 # Operator and process identity
@@ -332,13 +345,16 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
     ip = canonical_ip(data["remote_ip"]) or data["remote_ip"]
 
     try:
-        operator_ips = {canonical_ip(addr) or addr for addr in operator_source_ips()}
+        detected = {canonical_ip(addr) or addr for addr in operator_source_ips()}
     except (OSError, psutil.Error, RuntimeError) as exc:
         entry["result"] = f"Refused: operator SSH source inspection failed: {exc}"
         console.print(f"[red]{entry['result']}[/]")
         return False
 
-    if not operator_ips:
+    # Add any IPs the operator typed in before triage (tmux, screen, console).
+    operator_ips = detected | _OPERATOR_IP_OVERRIDE
+
+    if not operator_ips and not _OPERATOR_CONSOLE_CONFIRMED:
         entry["result"] = "Refused: operator SSH source could not be established"
         console.print("[red]Refused IP block: operator network identity is unknown.[/]")
         return False
@@ -566,10 +582,11 @@ def _password_lock_state(username: str) -> Tuple[Optional[str], str]:
 
     status = fields[1]
 
-    if status == "P":
+    # shadow-utils prints P/L/NP. RHEL-family passwd prints PS/LK/NP.
+    if status in ("P", "PS"):
         return "unlocked", ""
 
-    if status == "L":
+    if status in ("L", "LK"):
         return "locked", ""
 
     if status == "NP":

@@ -51,7 +51,7 @@ def _prepare_live_response(monkeypatch, tmp_path):
     monkeypatch.setattr(menu, "_header", lambda *a: None)
     monkeypatch.setattr(menu, "pause_return", lambda: None)
     monkeypatch.setattr(menu, "suspicious_processes", lambda: [{}])
-    monkeypatch.setattr(menu, "suspicious_connections", lambda: ([], None))
+    monkeypatch.setattr(menu, "suspicious_connections", lambda **kwargs: ([], None))
     monkeypatch.setattr(menu, "flagged_users", lambda: ([], [], None))
     monkeypatch.setattr(menu, "writable_crons", lambda: ([], []))
     monkeypatch.setattr(menu, "build_action_plan", lambda *a: actions)

@@ -1139,3 +1139,24 @@ def test_restore_file_rejects_recovery_manifest(
     assert "recovery manifest" in detail.lower()
     assert not destination.exists()
     assert manifest.read_bytes() == content
+
+
+@pytest.mark.parametrize("raw", ["-1", "-0", "4", "1.0", "x", "١"])
+def test_select_and_undo_rejects_out_of_range(monkeypatch, tmp_path, raw):
+    from erislite.response.rapid_response import undo
+
+    for name in ("a", "b", "c"):
+        log = tmp_path / f"rapid_response_{name}.json"
+        log.write_text("{}")
+        log.chmod(0o600)
+
+    called = []
+    monkeypatch.setattr(undo, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(undo, "Prompt", type("P", (), {"ask": staticmethod(lambda *a, **k: raw)}))
+    monkeypatch.setattr(undo, "run_undo", called.append)
+    monkeypatch.setattr(undo, "pause_return", lambda: None)
+    monkeypatch.setattr(undo, "clear_screen", lambda: None)
+
+    undo.select_and_undo()
+
+    assert called == []
