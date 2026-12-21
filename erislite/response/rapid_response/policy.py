@@ -1,3 +1,13 @@
+# ---------------------------------------------------------------------------
+# Project:      ErisLITE
+# Module:       policy.py
+# Author:       Liam Piper-Brandon
+# License:      MIT
+# Created:      2026-12-16
+# Last Updated: 2026-12-21
+# Description:  Execution policy for Rapid Response containment actions.
+# ---------------------------------------------------------------------------
+
 """Execution policy for Rapid Response containment actions."""
 
 from enum import Enum
