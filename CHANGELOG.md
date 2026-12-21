@@ -6,6 +6,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and
 
 ---
 
+## [1.7.0] - Unreleased
+
+### Added
+
+- Competition Safe Mode for Rapid Response. Live and dry runs only offer IP blocks and cron quarantine, the `all` selection is disabled, and the dispatcher refuses any other action type.
+- Read-only quarantine reconciliation under **Rapid Response → [4] Reconcile Quarantine**. It checks recovery manifests, backup integrity, ownership and permissions without restoring anything.
+- Typed `EXECUTE` authorization before process termination or account locking.
+- Selected actions are shown again before final confirmation.
+- Operator IP confirmation when no SSH session is found in ErisLITE's process ancestry, such as inside tmux, screen or at the console. Entered addresses are protected from blocking for that run only.
+- Persistent undo journals with replay protection. Interrupted or uncertain undo operations require manual reconciliation.
+- Recovery manifests for cron quarantine that track prepared, contained, aborted and uncertain states.
+- The active response policy is recorded in every audit log.
+
+### Changed
+
+- When run as root, Rapid Response logs and quarantine are stored in `/var/lib/erislite/rapid_response` instead of the source tree.
+- Process termination only applies to processes in an identified login session. Processes inside a systemd service are refused.
+- Account locking refuses accounts that own a running service, and an already locked account is not locked again, so undo never unlocks an account that started locked.
+- Containment halts after an uncertain action outcome or an audit write failure. The remaining actions are counted as not executed.
+- Cron quarantine is bound to the file identity, parent directory and SHA-256 captured during triage, and refuses files that changed since.
+- Audit log names include microseconds and a random identifier.
+- CI coverage threshold raised to 58%.
+
+### Fixed
+
+- Account locking on RHEL-family hosts, where `passwd -S` reports `PS` and `LK` instead of `P` and `L`.
+- Undo log selection accepted negative numbers and could select a different log than the one shown.
+- IP blocking was refused for every action when ErisLITE ran inside tmux, screen or at the console.
+- Undo commands for completed actions are printed when the final audit write fails, so they can be reversed by hand.
+- Python 3.9 hard-link handling in the test suite.
+
+### Security
+
+- Rapid Response storage directories are opened component by component without following symlinks, and must be owned by the running user with private permissions.
+- Undo journals and response logs are size-bounded and must be trusted regular files with a single link.
+- Quarantine restoration verifies the backup's SHA-256 digest, publishes the restored file exclusively and removes world-write permission.
+- Quarantine backups are limited to 4 MiB during both creation and restoration.
+- Quarantine records without a valid digest are refused.
+
+### Upgrade notes
+
+- Response logs from 1.6 and earlier remain in `data/logs/rapid_response` and are not offered for automatic undo. Review them and reverse those actions manually.
+- Cron files quarantined by 1.6 or earlier have no recovery digest and cannot be restored by Undo. Restore them by hand from `data/quarantine/rapid_response`.
+
+---
+
 ## [1.6.0] - 2026-11-09
 
 ### Added
