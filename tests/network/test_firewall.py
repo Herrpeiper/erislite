@@ -301,15 +301,17 @@ def test_build_iptables_block_commands_use_ip6tables_for_ipv6():
 def test_build_nftables_block_commands_use_erislite_set():
     commands = firewall.build_ip_block_commands("203.0.113.10", "nftables")
 
-    assert commands["apply"] == [
-        "nft",
-        "add",
-        "element",
-        "inet",
-        "erislite",
-        "blocked4",
-        "{ 203.0.113.10 }",
-    ]
+    assert "setup" not in commands
+    assert len(commands["apply"]) == 2
+    assert commands["apply"][0] == "nft"
+
+    transaction = commands["apply"][1]
+
+    assert "add table inet erislite" in transaction
+    assert "add set inet erislite blocked4" in transaction
+    assert "add set inet erislite blocked6" in transaction
+    assert transaction.endswith("create element inet erislite blocked4 { 203.0.113.10 }")
+
     assert commands["undo"] == [
         "nft",
         "delete",
@@ -319,16 +321,25 @@ def test_build_nftables_block_commands_use_erislite_set():
         "blocked4",
         "{ 203.0.113.10 }",
     ]
-    assert ["nft", "flush", "chain", "inet", "erislite", "output"] in commands["setup"]
 
 
-def test_nftables_setup_flushes_before_adding_rules():
-    setup = firewall.build_ip_block_commands("2001:db8::1", "nftables")["setup"]
+def test_nftables_transaction_flushes_before_adding_rules():
+    commands = firewall.build_ip_block_commands("2001:db8::1", "nftables")
 
-    flush = setup.index(["nft", "flush", "chain", "inet", "erislite", "output"])
-    rule_indexes = [index for index, command in enumerate(setup) if command[1:3] == ["add", "rule"]]
+    transaction = commands["apply"][1]
 
-    assert rule_indexes and all(index > flush for index in rule_indexes)
+    flush = transaction.index("flush chain inet erislite output")
+    ipv4 = transaction.index("add rule inet erislite output ip daddr @blocked4 drop")
+    ipv6 = transaction.index("add rule inet erislite output ip6 daddr @blocked6 drop")
+    element = transaction.index("create element inet erislite blocked6 { 2001:db8::1 }")
+
+    assert flush < ipv4 < ipv6 < element
+    assert "flush ruleset" not in transaction
+    assert "setup" not in commands
+
+
+def test_nftables_rejects_scoped_ipv6_address():
+    assert firewall.build_ip_block_commands("fe80::1%eth0", "nftables") is None
 
 
 def test_build_block_commands_normalizes_address():
@@ -366,7 +377,9 @@ def test_ipv4_mapped_address_is_blocked_as_ipv4(backend):
     assert "::ffff" not in " ".join(commands["apply"] + commands["undo"])
 
     if backend == "nftables":
-        assert "blocked4" in commands["apply"]
+        assert commands["apply"][1].endswith(
+            "create element inet erislite blocked4 { 203.0.113.5 }"
+        )
     if backend == "iptables":
         assert commands["apply"][0] == "iptables"
     if backend == "firewalld":

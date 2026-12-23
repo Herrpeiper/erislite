@@ -959,3 +959,26 @@ def test_invalid_response_mode_aborts_before_triage(
     triage.assert_not_called()
     execute.assert_not_called()
     writes.assert_not_called()
+
+
+def test_standard_live_menu_disabled_during_beta(
+    monkeypatch,
+    tmp_path,
+):
+    _prepare_live_response(monkeypatch, tmp_path)
+
+    run = Mock()
+    pause = Mock()
+
+    monkeypatch.setattr(menu, "run_rapid_response", run)
+    monkeypatch.setattr(menu, "pause_return", pause)
+    monkeypatch.setattr(
+        menu,
+        "prompt_option",
+        Mock(side_effect=["2", "0"]),
+    )
+
+    menu.run_rapid_response_menu()
+
+    run.assert_not_called()
+    pause.assert_called_once()

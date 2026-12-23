@@ -389,11 +389,6 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         rc, _, err = run_cmd(setup)
 
         if rc != 0:
-            # nftables setup is intentionally repeatable. On later block
-            # actions, the ErisLITE table, chain, and sets may already exist.
-            if backend == "nftables" and "file exists" in (err or "").lower():
-                continue
-
             entry["result"] = f"Failed: {backend} setup failed: {err}"
             console.print(f"[red]Failed to prepare {backend} block table: {err}[/]")
             return False

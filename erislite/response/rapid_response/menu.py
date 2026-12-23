@@ -936,9 +936,9 @@ def run_rapid_response_menu() -> None:
             "[dim]Scan and preview actions[/]",
         )
         menu.add_row(
-            "[red][2][/]",
-            "[red]Live Run[/]",
-            "[dim]Execute containment actions[/]",
+            "[dim][2][/]",
+            "[dim]Standard Live Run[/]",
+            "[dim]Unavailable during Internal Beta 1[/]",
         )
         menu.add_row(
             "[yellow][3][/]",
@@ -971,7 +971,11 @@ def run_rapid_response_menu() -> None:
         if choice == "1":
             run_rapid_response(dry_run=True)
         elif choice == "2":
-            run_rapid_response(dry_run=False)
+            console.print(
+                "[yellow]Standard Live Mode is disabled during "
+                "Internal Beta 1. Use Competition Safe Live Run (6).[/]"
+            )
+            pause_return()
         elif choice == "3":
             select_and_undo()
         elif choice == "4":

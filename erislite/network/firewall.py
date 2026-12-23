@@ -162,12 +162,29 @@ def build_ip_block_commands(ip, backend):
         }
 
     if backend == "nftables":
+        if "%" in ip:
+            return None
+
         element_set = "blocked6" if v6 else "blocked4"
         element = f"{{ {ip} }}"
 
+        commands = _nftables_setup_commands()
+        commands.append(
+            [
+                "nft",
+                "create",
+                "element",
+                "inet",
+                NFT_TABLE,
+                element_set,
+                element,
+            ]
+        )
+
+        transaction = "; ".join(" ".join(command[1:]) for command in commands)
+
         return {
-            "setup": _nftables_setup_commands(),
-            "apply": ["nft", "add", "element", "inet", NFT_TABLE, element_set, element],
+            "apply": ["nft", transaction],
             "undo": ["nft", "delete", "element", "inet", NFT_TABLE, element_set, element],
         }
 

@@ -54,4 +54,4 @@ jobs:
         run: ruff format --check .
 
       - name: Run tests
-        run: python -m pytest -q --cov=erislite --cov-report=term --cov-fail-under=43
+        run: python -m pytest -q --cov=erislite --cov-report=term --cov-fail-under=58

@@ -686,75 +686,102 @@ def test_block_ip_refuses_operator_ssh_source(monkeypatch):
     assert "operator's SSH session" in log[0]["result"]
 
 
-def test_block_ip_runs_setup_then_apply_for_nftables(monkeypatch):
-    log = []
-    calls = []
-    monkeypatch.setattr(
-        actions,
-        "operator_source_ips",
-        lambda: {"198.51.100.7"},
-    )
-    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
-    monkeypatch.setattr(actions, "run_cmd", lambda command: calls.append(command) or (0, "", ""))
-
-    result = actions.execute_action(
-        {"type": "block_ip", "data": {"remote_ip": "203.0.113.10"}, "undo": None},
-        log,
-    )
-
-    assert result is True
-    assert calls[0] == ["nft", "add", "table", "inet", "erislite"]
-    assert calls[-1][:3] == ["nft", "add", "element"]
-    assert log[0]["undo"][:3] == ["nft", "delete", "element"]
-
-
-def test_block_ip_tolerates_existing_nftables_objects(monkeypatch):
+def test_block_ip_uses_single_nftables_transaction(monkeypatch):
     log = []
     calls = []
 
+    monkeypatch.setattr(actions, "operator_source_ips", lambda: {"198.51.100.7"})
+    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
     monkeypatch.setattr(
         actions,
-        "operator_source_ips",
-        lambda: {"198.51.100.7"},
+        "run_cmd",
+        lambda command: calls.append(command) or (0, "", ""),
     )
-    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
-
-    def fake_run_cmd(command):
-        calls.append(command)
-
-        # Simulate the ErisLITE nftables objects already existing from
-        # an earlier block action.
-        if command[:3] in (
-            ["nft", "add", "table"],
-            ["nft", "add", "chain"],
-            ["nft", "add", "set"],
-        ):
-            return 1, "", "Error: Could not process rule: File exists"
-
-        return 0, "", ""
-
-    monkeypatch.setattr(actions, "run_cmd", fake_run_cmd)
 
     result = actions.execute_action(
         {
             "type": "block_ip",
-            "data": {"remote_ip": "203.0.113.11"},
+            "data": {"remote_ip": "203.0.113.10"},
             "undo": None,
         },
         log,
     )
 
     assert result is True
-    assert log[0]["result"].startswith("Blocked 203.0.113.11")
-    assert calls[-1] == [
-        "nft",
-        "add",
-        "element",
-        "inet",
-        "erislite",
-        "blocked4",
-        "{ 203.0.113.11 }",
-    ]
+    assert len(calls) == 1
+    assert len(calls[0]) == 2
+    assert calls[0][0] == "nft"
+    assert calls[0][1].endswith("create element inet erislite blocked4 { 203.0.113.10 }")
+    assert log[0]["status"] == "succeeded"
+    assert log[0]["undo"][:3] == ["nft", "delete", "element"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "File exists",
+        "Operation not permitted",
+        "Invalid argument",
+    ],
+)
+def test_block_ip_nftables_transaction_failure(monkeypatch, error):
+    log = []
+    calls = []
+
+    monkeypatch.setattr(actions, "operator_source_ips", lambda: {"198.51.100.7"})
+    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
+    monkeypatch.setattr(
+        actions,
+        "run_cmd",
+        lambda command: calls.append(command) or (1, "", error),
+    )
+
+    result = actions.execute_action(
+        {
+            "type": "block_ip",
+            "data": {"remote_ip": "203.0.113.10"},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert len(calls) == 1
+    assert log[0]["status"] == "failed"
+    assert log[0]["undo"] is None
+    assert error in log[0]["result"]
+
+
+def test_block_ip_nftables_transaction_timeout(monkeypatch):
+    from erislite.response.rapid_response.utils import (
+        CommandOutcomeUncertain,
+    )
+
+    log = []
+    calls = []
+
+    monkeypatch.setattr(actions, "operator_source_ips", lambda: {"198.51.100.7"})
+    monkeypatch.setattr(actions, "detect_firewall_backend", lambda: "nftables")
+
+    def run(command):
+        calls.append(command)
+        raise CommandOutcomeUncertain("Simulated transaction timeout")
+
+    monkeypatch.setattr(actions, "run_cmd", run)
+
+    result = actions.execute_action(
+        {
+            "type": "block_ip",
+            "data": {"remote_ip": "203.0.113.10"},
+            "undo": None,
+        },
+        log,
+    )
+
+    assert result is False
+    assert len(calls) == 1
+    assert log[0]["status"] == "uncertain"
+    assert log[0]["undo"] is None
 
 
 def test_block_ip_uses_ufw_fallback_when_insert_fails(monkeypatch):

@@ -1,0 +1,11 @@
+# ErisLITE v1.7.0-beta.1
+# Runtime dependency baseline
+# Python 3.14.2 / Linux
+# Recorded 2026-12-23
+
+rich==15.0.0
+psutil==7.2.2
+packaging==26.3
+markdown-it-py==4.3.0
+mdurl==0.1.2
+Pygments==2.21.0

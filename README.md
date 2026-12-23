@@ -6,8 +6,8 @@
 
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Status](https://img.shields.io/badge/status-stable-green)
-![Version](https://img.shields.io/badge/version-1.6.0-blue)
+![Status](https://img.shields.io/badge/status-internal%20beta-orange)
+![Version](https://img.shields.io/badge/version-1.7.0--beta.1-blue)
 
 *A modular Linux security monitoring and triage toolkit for analysts, students, and system administrators.*
 
@@ -137,19 +137,26 @@ pip install -r requirements.txt
 
 ## Installation
 
+> **Internal Beta 1:** Testing is restricted to disposable Linux
+> virtual machines. Take a snapshot before live containment.
+> Run Competition Safe Dry Run (5) before Competition Safe
+> Live Run (6). Standard Live Run (2) is unavailable in the
+> beta menu. Do not perform live containment in Codespaces.
+> The installation commands below require the published beta tag.
+
 Install ErisLITE in a location controlled by root when you plan to run it with elevated privileges.
 
 ```
-sudo git clone https://github.com/herrpeiper/ErisLITE.git /opt/erislite
-sudo python3 -m venv /opt/erislite/.venv
-sudo /opt/erislite/.venv/bin/pip install -r /opt/erislite/requirements.txt
+sudo git clone --branch v1.7.0-beta.1 --single-branch https://github.com/herrpeiper/ErisLITE.git /opt/erislite-beta1
+sudo python3 -m venv /opt/erislite-beta1/.venv
+sudo /opt/erislite-beta1/.venv/bin/pip install -r /opt/erislite-beta1/requirements.txt
 ```
 ---
 
 ## Usage
 
 ```
-sudo /opt/erislite/.venv/bin/python /opt/erislite/main.py
+sudo /opt/erislite-beta1/.venv/bin/python /opt/erislite-beta1/main.py
 ```
 
 Typical workflow:
