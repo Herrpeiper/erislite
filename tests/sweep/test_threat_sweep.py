@@ -259,9 +259,7 @@ def test_replaced_tag_is_not_reported_as_changed():
     assert changes["changed"] == []
 
 
-def test_save_sweep_keeps_latest_summary_when_history_write_fails(
-    tmp_path, monkeypatch
-):
+def test_save_sweep_keeps_latest_summary_when_history_write_fails(tmp_path, monkeypatch):
     import errno
     import json
 
@@ -298,8 +296,7 @@ def test_save_sweep_keeps_latest_summary_when_history_write_fails(
     assert summary["hostname"] == "test-workstation"
     assert not list(history_dir.glob("sweep_log_*.json"))
     assert any(
-        "Warning: could not save sweep log:" in message
-        and "Permission denied" in message
+        "Warning: could not save sweep log:" in message and "Permission denied" in message
         for message in messages
     )
 
@@ -329,12 +326,8 @@ def test_recent_sweeps_includes_quick_run_when_checkout_history_is_unwritable(
     monkeypatch.setattr(threat_sweep, "LAST_SWEEP_FILE", last_sweep_file)
     monkeypatch.setattr(threat_sweep, "SWEEP_LOG_DIR", checkout_history)
     monkeypatch.setattr(viewer, "SWEEP_LOG_DIR", checkout_history)
-    monkeypatch.setattr(
-        threat_sweep, "USER_SWEEP_LOG_DIR", user_history, raising=False
-    )
-    monkeypatch.setattr(
-        viewer, "USER_SWEEP_LOG_DIR", user_history, raising=False
-    )
+    monkeypatch.setattr(threat_sweep, "USER_SWEEP_LOG_DIR", user_history, raising=False)
+    monkeypatch.setattr(viewer, "USER_SWEEP_LOG_DIR", user_history, raising=False)
 
     write_private_json = threat_sweep.write_private_json
 
@@ -343,9 +336,7 @@ def test_recent_sweeps_includes_quick_run_when_checkout_history_is_unwritable(
             raise PermissionError(errno.EACCES, "Permission denied", path)
         return write_private_json(path, data, **kwargs)
 
-    monkeypatch.setattr(
-        threat_sweep, "write_private_json", deny_checkout_history_write
-    )
+    monkeypatch.setattr(threat_sweep, "write_private_json", deny_checkout_history_write)
 
     threat_sweep._save_sweep(
         results={},
