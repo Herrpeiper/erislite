@@ -10,16 +10,16 @@
 # ---------------------------------------------------------------------------
 
 import platform
-import time
 from datetime import datetime
-from random import choice
 
 from rich import box
-from rich.align import Align
+from rich.console import Group
+from rich.padding import Padding
 from rich.panel import Panel
+from rich.table import Table
 from rich.text import Text
 
-from erislite.config.settings import APP_CODE, APP_NAME, APP_VERSION
+from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.network.firewall import run_firewall_check
 from erislite.ui.console import console
 from erislite.ui.utils import clear_screen, get_analyst_id
@@ -27,19 +27,10 @@ from erislite.version import BUILD_DATE
 
 LOGO = [
     "███████ ██████  ██ ███████     ██      ██ ███████ ███████",
-    "██      ██   ██ ██ ██          ██      ██    ██    ██",
-    "█████   ██████  ██ ███████     ██      ██    ██    █████",
-    "██      ██   ██ ██      ██     ██      ██    ██    ██",
-    "███████ ██   ██ ██ ███████     ███████ ██    ██    ███████",
-]
-
-
-QUOTES = [
-    "'You don't win by playing fair.' — Eris Doctrine",
-    "'Amateurs hack systems. Professionals hack people.' — Bruce Schneier",
-    "'Security is not a product, but a process.' — Bruce Schneier",
-    "'There's no patch for human stupidity.' — Kevin Mitnick",
-    "'In war, the first casualty is truth.' — Aeschylus",
+    "██      ██   ██ ██ ██          ██      ██    ██   ██",
+    "█████   ██████  ██ ███████     ██      ██    ██   █████",
+    "██      ██   ██ ██      ██     ██      ██    ██   ██",
+    "███████ ██   ██ ██ ███████     ███████ ██    ██   ███████",
 ]
 
 
@@ -67,7 +58,11 @@ def get_firewall_display() -> str:
     if status == "error":
         return "Unknown (inspection failed)"
 
-    return "None detected"
+    # Match this to the status firewall.py returns for "no firewall found"
+    if status == "warning":
+        return "None detected"
+
+    return "Unknown"
 
 
 def get_kernel_version() -> str:
@@ -89,76 +84,49 @@ def get_uptime() -> str:
 
 
 def show_splash(profile: dict) -> None:
-    hostname = profile.get("hostname", "unknown-host")
-    role = profile.get("role", "unknown-role")
-    segment = profile.get("segment", "unknown-segment")
     analyst_id = get_analyst_id(profile)
-    firewall_display = get_firewall_display()
-
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    kernel = get_kernel_version()
-    uptime = get_uptime()
-    quote = choice(QUOTES)
+    logo = APP_NAME if console.width < 63 else "\n".join(LOGO)
+    logo_text = Text(logo, style="bold cyan")
 
-    logo_text = Text("\n".join(LOGO), style="bold cyan")
+    release = Text()
+    release.append(f"v{APP_VERSION}", style="bold white")
+    release.append(f" · Build {BUILD_DATE}", style="dim")
 
-    logo_panel = Panel(
-        Align.center(logo_text),
-        border_style="cyan",
-        box=box.SQUARE,
-        padding=(0, 2),
-    )
+    details = Table.grid(padding=(0, 2))
+    details.add_column(style="bold white", no_wrap=True)
+    details.add_column()
 
-    version_tag = Text.from_markup(
-        f"[bold cyan]{APP_NAME}[/] "
-        f"[bold white]v{APP_VERSION}[/] "
-        f"[dim]•[/] "
-        f"[white]{APP_CODE}[/] "
-        f"[dim]•[/] "
-        f"[dim]Build[/] [white]{BUILD_DATE}[/]"
-    )
-
-    profile_lines = [
-        f"[bold white]Hostname:[/] {hostname}",
-        (f"[bold white]Role:[/] {role}  [dim]|[/]  [bold white]Segment:[/] {segment}"),
-    ]
+    details.add_row("Hostname", Text(str(profile.get("hostname", "unknown-host"))))
+    details.add_row("Role", Text(str(profile.get("role", "unknown-role"))))
+    details.add_row("Segment", Text(str(profile.get("segment", "unknown-segment"))))
 
     if analyst_id:
-        profile_lines.append(f"[bold white]Analyst ID:[/] {analyst_id}")
+        details.add_row("Analyst ID", Text(str(analyst_id)))
 
-    profile_lines.extend(
-        [
-            f"[bold white]Firewall:[/] {firewall_display}",
-            (f"[bold white]Kernel:[/] {kernel}  [dim]|[/]  [bold white]Uptime:[/] {uptime}"),
-        ]
+    details.add_row("Firewall", Text(get_firewall_display()))
+    details.add_row("Kernel", Text(get_kernel_version()))
+    details.add_row("Uptime", Text(get_uptime()))
+
+    header = Panel(
+        Group(logo_text, Text(), release),
+        border_style="cyan",
+        box=box.SQUARE,
+        padding=(1, 2),
+        expand=False,
     )
 
-    info_panel = Panel.fit(
-        "\n".join(profile_lines),
-        title="[green]System Profile[/]",
-        border_style="cyan",
-        box=box.ROUNDED,
-        padding=(1, 2),
+    system_profile = Group(
+        Text("System Profile", style="bold cyan"),
+        details,
+        Text(),
+        Text(f"Session started {now}", style="dim"),
     )
 
     clear_screen()
-
-    console.print(logo_panel)
+    console.print(header)
     console.print()
-    console.print(Align.center(version_tag))
+    console.print(Padding(system_profile, (0, 0, 0, 3)))
     console.print()
-    console.print(Align.center(info_panel))
-
-    console.print(
-        f"\n[dim]Session started at[/] [cyan]{now}[/]",
-        justify="center",
-    )
-
-    console.print(Align.center("[cyan]────────────────────────────────────────────[/]"))
-
-    console.print(Align.center(f"[italic white]{quote}[/]"))
-
-    console.print(Align.center("[cyan]────────────────────────────────────────────[/]"))
-
-    time.sleep(1.5)
+    console.input("   [dim]Press Enter to continue[/]")

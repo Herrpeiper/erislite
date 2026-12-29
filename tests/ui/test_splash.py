@@ -71,3 +71,13 @@ def test_firewall_display_handles_inspection_failure(monkeypatch):
     )
 
     assert splash.get_firewall_display() == "Unknown (inspection failed)"
+
+
+def test_firewall_display_handles_unrecognized_status(monkeypatch):
+    monkeypatch.setattr(
+        splash,
+        "run_firewall_check",
+        lambda silent=True: {"status": "unexpected", "details": [], "tags": []},
+    )
+
+    assert splash.get_firewall_display() == "Unknown"
