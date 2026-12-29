@@ -26,7 +26,7 @@ from erislite.config.settings import (
 from erislite.response.guidance import get_guidance, has_guidance
 from erislite.sweep.threat_sweep import prioritize_findings
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, pause_return, prompt_option
+from erislite.ui.utils import clear_screen, pause_return, prompt_option, safe_markup
 
 
 def _format_risk(data: dict) -> str:
@@ -47,7 +47,7 @@ def _header(title: str) -> None:
     console.print(
         Panel(
             Text.from_markup("[dim]Threat sweep history and report viewer[/]"),
-            title=f"[bold cyan]{title}[/]",
+            title=f"[bold cyan]{safe_markup(title)}[/]",
             subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
             border_style="cyan",
             box=box.SQUARE,
@@ -126,7 +126,9 @@ def _render_guidance(result: dict) -> None:
         console.print(
             Panel.fit(
                 Group(*content),
-                title=(f"[bold {border_color}]Response Guidance — {tag} [{severity.upper()}][/]"),
+                title=(
+                    f"[bold {border_color}]Response Guidance — {safe_markup(tag)} [{severity.upper()}][/]"
+                ),
                 border_style=border_color,
                 box=box.ROUNDED,
             )
@@ -244,11 +246,11 @@ def show_recent_sweeps(limit=5):
             top_priority = "None"
 
         table.add_row(
-            timestamp,
-            _get_profile(data),
-            _format_risk(data),
-            top_priority,
-            tags,
+            safe_markup(timestamp),
+            safe_markup(_get_profile(data)),
+            safe_markup(_format_risk(data)),
+            safe_markup(top_priority),
+            safe_markup(tags),
         )
 
     console.print(table)
@@ -281,9 +283,9 @@ def view_full_report():
     for index, (timestamp, data, _) in enumerate(logs, start=1):
         table.add_row(
             str(index),
-            timestamp,
-            _get_profile(data),
-            _format_risk(data),
+            safe_markup(timestamp),
+            safe_markup(_get_profile(data)),
+            safe_markup(_format_risk(data)),
         )
 
     console.print(table)
@@ -291,6 +293,11 @@ def view_full_report():
     choice = prompt_option()
 
     if choice == "0":
+        return
+
+    if not (choice.isascii() and choice.isdecimal()) or not 1 <= int(choice) <= len(logs):
+        console.print("[red]Invalid selection.[/]")
+        pause_return()
         return
 
     selected = logs[int(choice) - 1][1]
@@ -305,7 +312,7 @@ def view_full_report():
 
     console.print(
         Panel.fit(
-            f"[dim]Profile:[/] [white]{profile}[/]   [dim]Risk:[/] [white]{risk}[/]",
+            f"[dim]Profile:[/] [white]{safe_markup(profile)}[/]   [dim]Risk:[/] [white]{safe_markup(risk)}[/]",
             title="[bold cyan]Sweep Metadata[/]",
             border_style="cyan",
             box=box.ROUNDED,
@@ -319,7 +326,7 @@ def view_full_report():
         all_tags.update(result.get("tags", []))
 
     if all_tags:
-        console.print(f"[dim]Tags:[/] [cyan]{', '.join(sorted(all_tags))}[/]\n")
+        console.print(f"[dim]Tags:[/] [cyan]{safe_markup(', '.join(sorted(all_tags)))}[/]\n")
 
     priorities = _get_priorities(selected)
 
@@ -372,10 +379,10 @@ def view_full_report():
 
             priority_table.add_row(
                 str(index),
-                _module_label(finding["module"]),
-                status,
-                str(finding.get("weight", 0)),
-                primary_signal,
+                safe_markup(_module_label(finding["module"])),
+                safe_markup(status),
+                safe_markup(finding.get("weight", 0)),
+                safe_markup(primary_signal),
             )
 
         console.print(priority_table)
@@ -433,7 +440,7 @@ def view_full_report():
             change_table.add_row(
                 label,
                 str(len(signals)),
-                display_signals,
+                safe_markup(display_signals),
             )
 
         console.print(change_table)
@@ -456,14 +463,14 @@ def view_full_report():
         elif status == "unsupported":
             status_text = "[dim]UNSUPPORTED[/]"
         else:
-            status_text = f"[dim]{status.upper()}[/]"
+            status_text = f"[dim]{safe_markup(status.upper())}[/]"
 
-        body = "\n".join(f"[dim]•[/] {line}" for line in details)
+        body = "\n".join(f"[dim]•[/] {safe_markup(line)}" for line in details)
 
         console.print(
             Panel.fit(
                 body,
-                title=f"[bold cyan]{_module_label(module)}[/]  {status_text}",
+                title=f"[bold cyan]{safe_markup(_module_label(module))}[/]  {status_text}",
                 border_style="cyan",
                 box=box.ROUNDED,
             )

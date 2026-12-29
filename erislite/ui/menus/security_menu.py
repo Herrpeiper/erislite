@@ -26,7 +26,13 @@ from erislite.response import rapid_response
 from erislite.sweep import soc_mode, threat_sweep, viewer
 from erislite.system import integrity, kernel_modules, processes, security_audit
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_analyst_id, pause_return, prompt_option
+from erislite.ui.utils import (
+    clear_screen,
+    get_analyst_id,
+    pause_return,
+    prompt_option,
+    safe_markup,
+)
 from erislite.vulnerability import cve_checker
 
 
@@ -149,12 +155,12 @@ def _render_last_sweep(summary) -> None:
         preview += ", ..."
 
     body = (
-        f"[dim]Profile:[/] [white]{profile_name}[/]   "
-        f"[dim]Risk:[/] [bold {color}]{risk_text}[/]   "
-        f"[dim]Time:[/] [white]{timestamp}[/]   "
-        f"[dim]Age:[/] [cyan]{sweep_age}[/]\n"
+        f"[dim]Profile:[/] [white]{safe_markup(profile_name)}[/]   "
+        f"[dim]Risk:[/] [bold {color}]{safe_markup(risk_text)}[/]   "
+        f"[dim]Time:[/] [white]{safe_markup(timestamp)}[/]   "
+        f"[dim]Age:[/] [cyan]{safe_markup(sweep_age)}[/]\n"
         f"[dim]Tags:[/] [white]{len(tags)} indicators[/]   "
-        f"[cyan]{preview}[/]"
+        f"[cyan]{safe_markup(preview)}[/]"
     )
 
     console.print(

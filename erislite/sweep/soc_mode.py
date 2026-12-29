@@ -33,7 +33,7 @@ from erislite.security.command_resolver import (
 from erislite.security.command_runner import run_command
 from erislite.security.safe_io import write_private_json
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, pause_return, prompt_option
+from erislite.ui.utils import clear_screen, pause_return, prompt_option, safe_markup
 
 WINDOW_MINUTES = 15
 EXPORT_DIR = SOC_LOG_DIR
@@ -503,6 +503,11 @@ def load_latest_sweep_summary():
     }
 
 
+def _detail_lines(lines):
+    """Show raw log lines literally. Users and remote hosts control parts of them."""
+    return [safe_markup(line) for line in lines] or ["[dim]None[/]"]
+
+
 # --- Main Interactive Function ---
 # This function is the main entry point for the SOC Mode feature. It collects logs, parses them, computes the posture status and score, and displays an interactive report to the user. The user can view details about root activity and auth events, or export a snapshot of the current posture for later analysis.
 def interactive_soc_mode():
@@ -619,7 +624,7 @@ def interactive_soc_mode():
     table.add_row(
         "AUTH",
         "Top Failed IPs",
-        event_na or top_ips,
+        event_na or safe_markup(top_ips),
     )
     table.add_row(
         "AUTH",
@@ -669,12 +674,12 @@ def interactive_soc_mode():
     table.add_row(
         "SESSION",
         "Original User",
-        privilege["sudo_user"] or "N/A",
+        safe_markup(privilege["sudo_user"] or "N/A"),
     )
     table.add_row(
         "SOURCE",
         "Auth Event Source",
-        event_source_name,
+        safe_markup(event_source_name),
     )
     table.add_row(
         "SOURCE",
@@ -715,11 +720,11 @@ def interactive_soc_mode():
 
         sweep_table.add_row(
             "Profile",
-            str(sweep_summary["profile"]).capitalize(),
+            safe_markup(str(sweep_summary["profile"]).capitalize()),
         )
         sweep_table.add_row(
             "Risk",
-            risk_text,
+            safe_markup(risk_text),
         )
         sweep_table.add_row(
             "NEW",
@@ -735,14 +740,14 @@ def interactive_soc_mode():
         )
         sweep_table.add_row(
             "Last Sweep",
-            str(sweep_summary["timestamp"]),
+            safe_markup(sweep_summary["timestamp"]),
         )
 
         console.print(sweep_table)
         console.print()
 
     if attention:
-        attention_text = "\n".join(f"[yellow]•[/] {item}" for item in attention)
+        attention_text = "\n".join(f"[yellow]•[/] {safe_markup(item)}" for item in attention)
         border = "yellow" if status != "ACTION REQUIRED" else "red"
     else:
         attention_text = "[dim]No immediate attention items.[/]"
@@ -780,16 +785,16 @@ def interactive_soc_mode():
             Panel(
                 "\n".join(
                     ["[bold cyan]Root SSH[/]"]
-                    + (parsed["root_ssh_details"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["root_ssh_details"])
                     + [""]
                     + ["[bold cyan]su → root[/]"]
-                    + (parsed["su_to_root_details"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["su_to_root_details"])
                     + [""]
                     + ["[bold cyan]sudo → root[/]"]
-                    + (parsed["sudo_to_root_details"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["sudo_to_root_details"])
                     + [""]
                     + ["[bold cyan]sudo root sessions[/]"]
-                    + (parsed["sudo_root_session_details"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["sudo_root_session_details"])
                 ),
                 title="[bold cyan]Root Details[/]",
                 border_style="cyan",
@@ -804,10 +809,10 @@ def interactive_soc_mode():
             Panel(
                 "\n".join(
                     ["[bold cyan]Recent SSH Successes[/]"]
-                    + (parsed["ssh_success_raw"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["ssh_success_raw"])
                     + [""]
                     + ["[bold cyan]Recent sudo Events[/]"]
-                    + (parsed["sudo_details"] or ["[dim]None[/]"])
+                    + _detail_lines(parsed["sudo_details"])
                 ),
                 title="[bold cyan]Auth Details[/]",
                 border_style="cyan",
@@ -872,8 +877,8 @@ def interactive_soc_mode():
 
                 findings_table.add_row(
                     str(index),
-                    module.replace("_", " ").title(),
-                    finding or signal,
+                    safe_markup(module.replace("_", " ").title()),
+                    safe_markup(finding or signal),
                 )
 
             console.print(findings_table)
@@ -913,7 +918,7 @@ def interactive_soc_mode():
         }
 
         path = export_snapshot(snapshot)
-        console.print(f"\n[green]Snapshot exported:[/] {path}")
+        console.print(f"\n[green]Snapshot exported:[/] {safe_markup(path)}")
         pause_return()
 
     # choice "5" or anything else: return to menu

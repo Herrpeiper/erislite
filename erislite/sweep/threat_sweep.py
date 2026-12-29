@@ -36,7 +36,7 @@ from erislite.results import make_result, validate_result
 from erislite.security.safe_io import write_private_json
 from erislite.system import integrity, kernel_modules, processes
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_analyst_id, pause_return
+from erislite.ui.utils import clear_screen, get_analyst_id, pause_return, printable, safe_markup
 from erislite.vulnerability import cve_checker
 
 SCORING_SCHEMA_VERSION = 1
@@ -660,23 +660,25 @@ def run_sweep(user_profile, sweep_profile="standard"):
             previous,
         )
 
-    _display_results(
-        results,
-        sweep_profile,
-        user_profile,
-        changes,
-        comparison_available=previous is not None,
-        intelligence_findings=intelligence_findings,
-        intelligence_errors=intelligence_errors,
-        score_comparison=score_comparison,
-    )
-
-    _save_sweep(
-        results,
-        sweep_profile,
-        user_profile,
-        changes,
-    )
+    try:
+        _display_results(
+            results,
+            sweep_profile,
+            user_profile,
+            changes,
+            comparison_available=previous is not None,
+            intelligence_findings=intelligence_findings,
+            intelligence_errors=intelligence_errors,
+            score_comparison=score_comparison,
+        )
+    finally:
+        # A display failure must not lose the sweep record.
+        _save_sweep(
+            results,
+            sweep_profile,
+            user_profile,
+            changes,
+        )
 
 
 def _finding_signals(results: dict) -> set:
@@ -952,7 +954,7 @@ def _display_results(
         table.add_row(
             label_map.get(module, module.title()),
             status_text(result),
-            detail,
+            safe_markup(detail),
         )
 
     console.print(table)
@@ -1110,7 +1112,7 @@ def _display_results(
                     finding["module"].title(),
                 ),
                 finding["status"].upper(),
-                primary_detail,
+                safe_markup(primary_detail),
             )
 
         console.print(priority_table)
@@ -1175,7 +1177,7 @@ def _display_results(
             change_table.add_row(
                 label,
                 str(len(signals)),
-                display_signals,
+                safe_markup(display_signals),
             )
 
         console.print(change_table)
@@ -1218,7 +1220,7 @@ def _display_results(
                 Panel.fit(
                     Text(
                         "Risk percentages cannot be directly compared.\n"
-                        + str(score_comparison["reason"])
+                        + printable(score_comparison["reason"])
                     ),
                     title="[bold yellow]SCORE COMPARISON UNAVAILABLE[/]",
                     border_style="yellow",
@@ -1240,7 +1242,7 @@ def _display_results(
         console.print()
 
         insight_lines = [
-            f"[cyan]{tag}[/]  [dim]{THREAT_TAG_MAP.get(tag, 'No description.')}[/]"
+            f"[cyan]{safe_markup(tag)}[/]  [dim]{THREAT_TAG_MAP.get(tag, 'No description.')}[/]"
             for tag in sorted(all_tags)
         ]
 
@@ -1280,7 +1282,7 @@ def _display_intelligence_evidence(findings):
 
     for finding_index, finding in enumerate(findings[:20], start=1):
         evidence_records = finding.evidence
-        finding_title = Text(finding.title[:60])
+        finding_title = Text(printable(finding.title[:60]))
 
         if not evidence_records:
             details.add_row(
@@ -1303,7 +1305,7 @@ def _display_intelligence_evidence(findings):
                 if len(summary) > max_summary_chars:
                     summary = summary[:max_summary_chars] + "..."
 
-                display_summary = Text(summary)
+                display_summary = Text(printable(summary))
                 sensitivity_label = sensitivity.value
             else:
                 # Includes SENSITIVE and any unrecognized level.
@@ -1381,8 +1383,8 @@ def _display_intelligence_findings(findings, errors=None):
                 style=severity_colors.get(severity, "white"),
             ),
             Text(finding.confidence.value),
-            Text(finding.title),
-            Text(finding.asset),
+            Text(printable(finding.title)),
+            Text(printable(finding.asset)),
             Text(str(len(finding.evidence))),
         )
 
@@ -1407,7 +1409,7 @@ def _display_intelligence_findings(findings, errors=None):
     for error in errors:
         console.print(
             Panel.fit(
-                Text(error),
+                Text(printable(error)),
                 title="[bold yellow]INTELLIGENCE INCOMPLETE[/]",
                 border_style="yellow",
                 box=box.ROUNDED,
@@ -1474,7 +1476,7 @@ def _save_sweep(results, sweep_profile, user_profile, changes):
             write_private_json(USER_SWEEP_LOG_DIR / log_name, summary, default=str)
 
     except OSError as exc:
-        console.print(f"[yellow]Warning: could not save sweep log: {exc}[/]")
+        console.print(f"[yellow]Warning: could not save sweep log: {safe_markup(exc)}[/]")
 
 
 def _render_header(profile: dict, sweep_profile: str) -> None:
@@ -1483,12 +1485,12 @@ def _render_header(profile: dict, sweep_profile: str) -> None:
     analyst_id = get_analyst_id(profile)
 
     metadata_parts = [
-        f"[dim]Host:[/] [white]{hostname}[/]",
-        f"[dim]Role:[/] [white]{role}[/]",
+        f"[dim]Host:[/] [white]{safe_markup(hostname)}[/]",
+        f"[dim]Role:[/] [white]{safe_markup(role)}[/]",
     ]
 
     if analyst_id:
-        metadata_parts.append(f"[dim]Analyst:[/] [white]{analyst_id}[/]")
+        metadata_parts.append(f"[dim]Analyst:[/] [white]{safe_markup(analyst_id)}[/]")
 
     metadata_parts.append(f"[dim]Profile:[/] [white]{sweep_profile.capitalize()}[/]")
 
