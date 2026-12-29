@@ -50,6 +50,7 @@ def run(profile: dict) -> None:
     hostname = profile.get("hostname", "unknown-host")
     role = profile.get("role", "unknown-role")
     analyst_id = get_analyst_id(profile)
+    error = ""
 
     while True:
         clear_screen()
@@ -77,6 +78,10 @@ def run(profile: dict) -> None:
         console.print()
         console.print(build_menu())
 
+        if error:
+            console.print(f"\n[red]{error}[/]")
+            error = ""
+
         choice = prompt_option()
 
         if choice == "1":
@@ -98,4 +103,4 @@ def run(profile: dict) -> None:
         elif choice == "0":
             break
         else:
-            console.print("[red]Invalid option.[/]")
+            error = "Invalid option. Choose 0 to 8."
