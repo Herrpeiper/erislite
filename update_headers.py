@@ -354,7 +354,7 @@ FILES = [
     (
         "erislite/ui/shell_console.py",
         "shell_console.py",
-        "Restricted shell console for analyst command execution.",
+        "Full system shell with a clean environment for analysts.",
     ),
     # ---------------------------------------------------------------------
     # Version

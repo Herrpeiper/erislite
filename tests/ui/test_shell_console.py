@@ -1,5 +1,11 @@
+import io
+import shutil
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
+
+import pytest
+from rich.console import Console
 
 from erislite.ui import shell_console
 
@@ -154,7 +160,7 @@ def test_shell_environment_does_not_copy_arbitrary_variables(monkeypatch):
 
     assert "GITHUB_TOKEN" not in env
     assert "BASH_FUNC_ls%%" not in env
-    assert "HISTFILE" not in env
+    assert env["HISTFILE"] == ""
     assert "PYTHONPATH" not in env
     assert "PROMPT_COMMAND" not in env
 
@@ -259,3 +265,48 @@ def test_effective_home_reads_account_database(monkeypatch):
     )
 
     assert shell_console.effective_home() == "/root"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+def test_real_shell_leaves_user_files_alone(monkeypatch, tmp_path):
+    """Opening the console must not trim history or load key bindings."""
+    history = tmp_path / ".bash_history"
+    history.write_text("".join(f"command {number}\n" for number in range(2000)), encoding="utf-8")
+    original = history.read_bytes()
+    (tmp_path / ".inputrc").write_text('"\\C-t": "echo injected"\n', encoding="utf-8")
+    monkeypatch.setattr(shell_console, "effective_home", lambda: str(tmp_path))
+
+    result = subprocess.run(
+        [*shell_console.build_shell_command(shutil.which("bash")), "-i"],
+        input="echo from-console\nbind -s\nexit\n",
+        env=shell_console.build_shell_environment(),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        start_new_session=True,
+    )
+
+    assert "from-console" in result.stdout
+    assert "injected" not in result.stdout
+    assert history.read_bytes() == original
+
+
+def test_shell_environment_identifies_the_effective_user(monkeypatch):
+    monkeypatch.setenv("USER", "fake-root")
+    monkeypatch.setattr(shell_console, "get_effective_username", lambda: "analyst")
+
+    env = shell_console.build_shell_environment()
+
+    assert env["USER"] == "analyst"
+    assert env["LOGNAME"] == "analyst"
+    assert "ErisLITE" in env["PS1"]
+
+
+def test_shell_header_states_access_and_shows_hostname_literally(monkeypatch):
+    output = io.StringIO()
+    monkeypatch.setattr(shell_console, "console", Console(file=output, width=200))
+
+    shell_console.show_shell_header({"hostname": "[/x][conceal]host"}, "/bin/bash")
+
+    assert "[/x][conceal]host" in output.getvalue()
+    assert "ErisLITE does not restrict or log commands." in output.getvalue()

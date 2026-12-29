@@ -104,7 +104,7 @@ Odyssey Lite provides:
 | Sweep Log Viewer | Browses recent Threat Sweeps and full per-module reports |
 | SOC Mode | Repeated host posture collection for short-duration monitoring |
 | Rapid Response | Triage, dry-run containment, per-action selection, firewall-aware IP blocking, cron quarantine, and rollback support |
-| Shell Console | Restricted analyst console with hardened command resolution and execution controls |
+| Shell Console | Full system shell that starts with a clean environment and leaves shell history untouched. ErisLITE does not restrict or log commands |
 | CVE Tools | Offline search of a CVE cache file you supply |
 
 ### CLI
@@ -117,7 +117,7 @@ Odyssey Lite provides:
 - Historical Threat Sweep logging and report viewing
 - System snapshot logging
 - SOC Mode rolling posture collection
-- Restricted Shell Console for analyst command execution
+- Shell Console: a full system shell with a clean environment
 - Hardened command resolution and import validation for hostile environments
 - Consistent `[ENTER] Return to menu` navigation
 
