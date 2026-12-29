@@ -11,6 +11,7 @@
 import os
 
 from rich import box
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -65,17 +66,18 @@ def launch_cli(profile: dict) -> None:
     hostname = profile.get("hostname", "unknown-host")
     role = profile.get("role", "unknown-role")
     analyst_id = get_analyst_id(profile)
+    error = ""
 
     while True:
         clear_screen()
 
         metadata_parts = [
-            f"[dim]Host:[/] [white]{hostname}[/]",
-            f"[dim]Role:[/] [white]{role}[/]",
+            f"[dim]Host:[/] [white]{escape(str(hostname))}[/]",
+            f"[dim]Role:[/] [white]{escape(str(role))}[/]",
         ]
 
         if analyst_id:
-            metadata_parts.append(f"[dim]Analyst:[/] [white]{analyst_id}[/]")
+            metadata_parts.append(f"[dim]Analyst:[/] [white]{escape(str(analyst_id))}[/]")
 
         metadata_parts.append(f"[dim]Session:[/] {get_privilege_label()}")
 
@@ -93,6 +95,10 @@ def launch_cli(profile: dict) -> None:
         console.print(header)
         console.print()
         console.print(build_menu())
+
+        if error:
+            console.print(f"\n[red]{error}[/]")
+            error = ""
 
         choice = prompt_option()
 
@@ -116,4 +122,4 @@ def launch_cli(profile: dict) -> None:
             console.print(f"\n[bold yellow]Exiting {APP_NAME}. Stay frosty.[/]\n")
             break
         else:
-            console.print("[red]Invalid option.[/]")
+            error = "Invalid option. Choose 1 to 9."
