@@ -28,6 +28,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and
 - Cron quarantine is bound to the file identity, parent directory and SHA-256 captured during triage, and refuses files that changed since.
 - Audit log names include microseconds and a random identifier.
 - CI coverage threshold raised to 58%.
+- The splash screen has a compact layout, waits for Enter in an interactive terminal and no longer shows quotes.
+- Without root, the splash shows `UFW enabled in config (not verified)` when UFW is set to start at boot but the live rules cannot be read. An unrecognized firewall result shows `Unknown` instead of `None detected`.
+- Shell Console is described as a full system shell. It was labeled as restricted, but it never limited commands. Its prompt now starts with `[ErisLITE]`.
+- Shell Console no longer reads or saves shell history, so commands typed there are not kept after it closes.
+- The main menu, submenus, Posture Snapshot and Threat Sweep share one page header.
 
 ### Fixed
 
@@ -36,6 +41,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and
 - IP blocking was refused for every action when ErisLITE ran inside tmux, screen or at the console.
 - Undo commands for completed actions are printed when the final audit write fails, so they can be reversed by hand.
 - Python 3.9 hard-link handling in the test suite.
+- Opening Shell Console could cut the user's `.bash_history` to 500 lines, which could destroy evidence on a host under investigation.
+- Process Anomaly Scan reported kernel threads as findings when run without root. Kernel threads are now identified by their kernel flag.
+- Root processes that cannot be inspected without root are reported as collection warnings, not findings.
+- Threat Sweep results were lost if the results screen failed to display.
+- View Full Report crashed when the selection was empty or invalid.
+- The main menu and Network Tools cleared the `Invalid option` message before it could be read.
+- Ctrl+D or closed input at the splash screen or main menu ended with a traceback.
 
 ### Security
 
@@ -44,9 +56,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and
 - Quarantine restoration verifies the backup's SHA-256 digest, publishes the restored file exclusively and removes world-write permission.
 - Quarantine backups are limited to 4 MiB during both creation and restoration.
 - Quarantine records without a valid digest are refused.
+- Host data is shown as literal text in the security scanners, Threat Sweep, sweep reports, SOC Mode, Rapid Response, undo, Posture Snapshot and snapshot logs. Text in square brackets could crash these screens or hide part of a finding. A remote client could trigger the crash in Login / Auth Logs by choosing the username in a failed SSH login.
+- Control characters in host data are shown as escape codes in the scanners, Threat Sweep, sweep reports, SOC Mode, Rapid Response and undo.
+- A display failure during a Rapid Response action can no longer change that action's recorded outcome.
+- Shell Console no longer loads key bindings from `~/.inputrc`, which could type and run commands.
 
 ### Upgrade notes
 
+- The Shell Console history bug affects every release from 1.3.0 through 1.7.0-beta.1. Do not open Shell Console on those versions if you need the host's `.bash_history`.
+- The display fixes above are not in 1.7.0-beta.1.
+- Process Anomaly Scan reports fewer findings without root. A shorter list after upgrading does not mean the host changed.
 - Response logs from 1.6 and earlier remain in `data/logs/rapid_response` and are not offered for automatic undo. Review them and reverse those actions manually.
 - Cron files quarantined by 1.6 or earlier have no recovery digest and cannot be restored by Undo. Restore them by hand from `data/quarantine/rapid_response`.
 
