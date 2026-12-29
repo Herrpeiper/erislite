@@ -37,7 +37,7 @@ ErisLITE is designed primarily for CCDC-style competition environments, cybersec
 | SSH Config Audit | Explicit `sshd_config` settings against the ErisLITE hardening baseline |
 | SSH Key Check | Authorized key enumeration and privileged-account key review |
 | Hosts Tamper Check | Suspicious `/etc/hosts` redirects and hostname mappings |
-| Process Anomaly Scan | Suspicious execution paths, deleted binaries, and process indicators |
+| Process Anomaly Scan | Suspicious execution paths, deleted binaries, and process indicators. Kernel threads are identified by their kernel flag, not their name |
 | Docker Security | Privileged containers, sensitive mounts, and Docker socket exposure |
 | Firewall Status | UFW, firewalld, nftables, and iptables state |
 | CVE Version Check | Built-in version rules for Dirty Pipe, Baron Samedit, and Looney Tunables. Matches are reported as REVIEW and never scored |
@@ -59,6 +59,7 @@ Threat Sweep provides:
 - per-module status and findings
 - NEW, CHANGED, PERSISTING and RESOLVED findings compared with the previous sweep of the same profile
 - per-module failure isolation, so one crashing check cannot lose the sweep
+- saved results even if the results screen fails to display
 
 Risk is displayed relative to the checks that actually ran. For example:
 
@@ -119,6 +120,7 @@ Odyssey Lite provides:
 - SOC Mode rolling posture collection
 - Shell Console: a full system shell with a clean environment
 - Hardened command resolution and import validation for hostile environments
+- Untrusted host data, such as process names and log lines, is shown as literal text
 - Consistent `[ENTER] Return to menu` navigation
 
 ---
@@ -143,6 +145,15 @@ pip install -r requirements.txt
 > Live Run (6). Standard Live Run (2) is unavailable in the
 > beta menu. Do not perform live containment in Codespaces.
 > The installation commands below require the published beta tag.
+
+> **Known issues in `v1.7.0-beta.1`:** These are fixed on the `dev/v1.7`
+> branch but not in the beta tag.
+>
+> - Opening **Shell Console** can cut `.bash_history` down to 500 lines. Do
+>   not open it on a host where you need that history.
+> - Host data that contains square brackets, such as process names or failed
+>   SSH usernames, can crash a screen or hide text. If a screen crashes,
+>   review the raw logs by hand.
 
 Install ErisLITE in a location controlled by root when you plan to run it with elevated privileges.
 
@@ -198,6 +209,14 @@ ErisLITE/
 │   │       ├── menu.py
 │   │       └── storage.py
 │   │
+│   ├── intelligence/
+│   │   ├── adapters/
+│   │   │   └── listeners.py
+│   │   ├── evidence.py
+│   │   ├── export.py
+│   │   ├── json_utils.py
+│   │   └── models.py
+│   │
 │   ├── network/
 │   │   ├── scan.py
 │   │   ├── tools.py
@@ -219,7 +238,12 @@ ErisLITE/
 │   │       ├── menu.py
 │   │       ├── triage.py
 │   │       ├── actions.py
+│   │       ├── policy.py
+│   │       ├── cron_identity.py
+│   │       ├── reconciliation.py
+│   │       ├── runtime_storage.py
 │   │       ├── undo.py
+│   │       ├── undo_journal.py
 │   │       └── utils.py
 │   │
 │   ├── security/
@@ -290,21 +314,25 @@ ErisLITE/
 
 **Integrity baseline** — File Integrity requires a baseline before it can detect changes. On first run, go to **Security Tools → File Integrity → Create Integrity Baseline** and choose the appropriate `critical`, `system`, or `user` profile. Runtime integrity data is stored under `data/integrity/` and is gitignored by design.
 
-ErisLITE v1.4 keeps separate baselines per profile, records files that were expected to be absent when the baseline was created, distinguishes changed files from incomplete inspection, and reports collection/read failures instead of treating them as clean results. Protected files may require root privileges for complete coverage.
+ErisLITE keeps separate baselines per profile, records files that were expected to be absent when the baseline was created, distinguishes changed files from incomplete inspection, and reports collection/read failures instead of treating them as clean results. Protected files may require root privileges for complete coverage.
 
 **User profile** — ErisLITE maintains user and host profile information used by portions of the CLI and snapshot tooling. The profile is stored at `erislite/data/user_profile.json`. The last sweep summary is stored under `~/.erislite/` of the effective user, which is `/root/.erislite/` under sudo.
 
-**Root access** — some checks require elevated privileges for complete results, including authentication logs, kernel modules, SUID/SGID inspection, protected integrity targets, process inspection, and portions of persistence scanning. Run with `sudo` when full host coverage is required.
+**Root access** — some checks require elevated privileges for complete results, including authentication logs, kernel modules, SUID/SGID inspection, protected integrity targets, process inspection, and portions of persistence scanning. Run with `sudo` when full host coverage is required. Without root, the Process Anomaly Scan reports processes it cannot inspect as collection warnings, not findings. A clean result without root does not clear the host.
+
+**Firewall status on the splash screen**: without root, ErisLITE usually cannot read the live firewall rules. If UFW is set to start at boot, the splash shows `UFW enabled in config (not verified)`. That confirms the setting, not that the rules are loaded. Docker can also publish container ports that bypass UFW, so check for those separately.
+
+**Shell Console**: this is a full shell with the same privileges as ErisLITE. It does not load your shell startup files, and it does not read or save `.bash_history`. Commands you run there are not recorded by ErisLITE, so keep your own notes during an investigation.
 
 **CVE version checker** — compares the running kernel, sudo, and glibc versions against built-in rules for CVE-2022-0847 (Dirty Pipe), CVE-2021-3156 (Baron Samedit), and CVE-2023-4911 (Looney Tunables). It does not use a CVE database. A version match does not confirm a vulnerability. Vendors frequently backport fixes without changing the upstream version string, so matches are reported as REVIEW and do not affect the risk score. Always verify findings against vendor advisories.
 
 **CVE Tools search** — searches `data/cve/cve_cache.json`. ErisLITE does not ship or download this file. Supply a JSON list of records with `cve_id`, `description`, `severity`, and optional `tags`.
 
-**Threat Sweep history** — historical sweeps are stored under `data/logs/threat_sweeps/`. The latest sweep summary is also stored at `~/.erislite/last_sweep.json`.
+**Threat Sweep history** — historical sweeps are stored under `data/logs/threat_sweeps/`. If that folder is not writable, they go to `~/.erislite/threat_sweeps/` instead. The latest sweep summary is also stored at `~/.erislite/last_sweep.json`.
 
 **Odyssey Lite canaries** — canaries bind on all interfaces. Before starting Odyssey in a competition environment, confirm none of the default ports (2121, 2222, 2323, 3389, 8080) belong to a scored service. Ports 8080 and 3389 are the most likely conflicts. If a port is already in use, Odyssey starts the canaries it can and lists the unavailable ports. The status panel keeps showing them, and **Listener Status** marks them `FAILED`. Canaries run until you stop them or exit ErisLITE. Repeat connections from the same source to the same canary within 5 seconds are not logged as separate events. Instead, ErisLITE writes a `repeat_summary` record with the count and the first and last times seen when the window closes, when you stop Odyssey or when you clear events, so the log accounts for every connection. Events are written to `erislite/data/logs/odyssey/odyssey_events.jsonl`, which rotates at 5 MB and keeps three backups. ErisLITE refuses to write the log if the directory or file is a symlink, a hard link or owned by another user, and the status panel shows `Event log: FAILING` with the reason. **Clear Events** only clears the in-session view, not the log file.
 
-**Rapid Response live mode** — Rapid Response includes dry-run and live containment actions. Live mode can modify system state, terminate processes, change firewall behavior, and perform other containment actions. Review dry-run output before executing live actions.
+**Rapid Response live mode** — Rapid Response includes dry-run and live containment actions. Live mode can modify system state, terminate processes, change firewall behavior, and perform other containment actions. Review dry-run output before executing live actions. When run as root, response logs and quarantined files are stored under `/var/lib/erislite/rapid_response/`.
 
 ---
 
@@ -318,6 +346,24 @@ from erislite.results import make_result
 
 def run_my_check(silent: bool = False) -> dict:
     return make_result("ok", details=[], tags=[])
+```
+
+Wrap anything that comes from the host in `safe_markup()` before you print it. This includes file paths, usernames, process names, log lines and error text. Without it, text in square brackets can disappear or crash the screen:
+
+```python
+from erislite.ui.console import console
+from erislite.ui.utils import safe_markup
+
+console.print(f"[yellow]Path:[/] {safe_markup(path)}")
+```
+
+Run the checks before you commit:
+
+```
+pip install pytest ruff
+ruff check .
+ruff format --check .
+pytest
 ```
 
 ---
