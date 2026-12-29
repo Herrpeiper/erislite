@@ -21,6 +21,7 @@ from erislite.config.settings import (
     APP_NAME,
     APP_VERSION,
     SWEEP_LOG_DIR,
+    USER_SWEEP_LOG_DIR,
 )
 from erislite.response.guidance import get_guidance, has_guidance
 from erislite.sweep.threat_sweep import prioritize_findings
@@ -178,25 +179,19 @@ def _get_profile(data: dict) -> str:
 
 
 def load_sweep_logs(limit=5):
-    if not SWEEP_LOG_DIR.exists():
-        return []
-
     logs = []
 
-    for path in SWEEP_LOG_DIR.glob("sweep_log_*.json"):
-        try:
-            with open(
-                path,
-                "r",
-                encoding="utf-8",
-            ) as file:
-                data = json.load(file)
+    paths = (
+        path
+        for directory in (SWEEP_LOG_DIR, USER_SWEEP_LOG_DIR)
+        for path in directory.glob("sweep_log_*.json")
+    )
 
-        except (
-            OSError,
-            json.JSONDecodeError,
-            UnicodeDecodeError,
-        ):
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8") as file:
+                data = json.load(file)
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             continue
 
         if not isinstance(data, dict):
@@ -210,11 +205,7 @@ def load_sweep_logs(limit=5):
             )
         )
 
-    logs.sort(
-        key=lambda item: item[0],
-        reverse=True,
-    )
-
+    logs.sort(key=lambda item: item[0], reverse=True)
     return logs[:limit]
 
 

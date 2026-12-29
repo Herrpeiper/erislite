@@ -25,6 +25,7 @@ from erislite.config.settings import (
     LAST_SWEEP_FILE,
     SWEEP_LOG_DIR,
     SWEEP_PROFILES,
+    USER_SWEEP_LOG_DIR,
 )
 from erislite.containers import docker
 from erislite.intelligence.adapters.listeners import adapt_listeners
@@ -831,8 +832,6 @@ def _load_previous_comparable_sweep(
     """
     Load the newest historical sweep for the same host and profile.
     """
-    if not SWEEP_LOG_DIR.exists():
-        return None
 
     def history_sort_key(path):
         timestamp = path.name[: len("sweep_log_YYYYMMDD_HHMMSS")]
@@ -843,7 +842,11 @@ def _load_previous_comparable_sweep(
         return timestamp, modified_ns, path.name
 
     paths = sorted(
-        SWEEP_LOG_DIR.glob("sweep_log_*.json"),
+        (
+            path
+            for directory in (SWEEP_LOG_DIR, USER_SWEEP_LOG_DIR)
+            for path in directory.glob("sweep_log_*.json")
+        ),
         key=history_sort_key,
         reverse=True,
     )
@@ -1463,10 +1466,12 @@ def _save_sweep(results, sweep_profile, user_profile, changes):
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         unique_id = uuid4().hex
+        log_name = f"sweep_log_{timestamp}_{unique_id}.json"
 
-        log_path = SWEEP_LOG_DIR / f"sweep_log_{timestamp}_{unique_id}.json"
-
-        write_private_json(log_path, summary, default=str)
+        try:
+            write_private_json(SWEEP_LOG_DIR / log_name, summary, default=str)
+        except PermissionError:
+            write_private_json(USER_SWEEP_LOG_DIR / log_name, summary, default=str)
 
     except OSError as exc:
         console.print(f"[yellow]Warning: could not save sweep log: {exc}[/]")

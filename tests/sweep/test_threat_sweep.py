@@ -257,3 +257,107 @@ def test_replaced_tag_is_not_reported_as_changed():
     assert changes["new"] == ["cron:new_tag"]
     assert changes["resolved"] == ["cron:old_tag"]
     assert changes["changed"] == []
+
+
+def test_save_sweep_keeps_latest_summary_when_history_write_fails(
+    tmp_path, monkeypatch
+):
+    import errno
+    import json
+
+    last_sweep_file = tmp_path / "last_sweep.json"
+    history_dir = tmp_path / "threat_sweeps"
+    history_dir.mkdir(mode=0o700)
+
+    monkeypatch.setattr(threat_sweep, "LAST_SWEEP_FILE", last_sweep_file)
+    monkeypatch.setattr(threat_sweep, "SWEEP_LOG_DIR", history_dir)
+
+    fallback_dir = tmp_path / "user_history"
+    monkeypatch.setattr(threat_sweep, "USER_SWEEP_LOG_DIR", fallback_dir)
+
+    write_private_json = threat_sweep.write_private_json
+    messages = []
+
+    def deny_history_write(path, data, **kwargs):
+        if path.parent in (history_dir, fallback_dir):
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return write_private_json(path, data, **kwargs)
+
+    monkeypatch.setattr(threat_sweep, "write_private_json", deny_history_write)
+    monkeypatch.setattr(threat_sweep.console, "print", messages.append)
+
+    threat_sweep._save_sweep(
+        results={},
+        sweep_profile="quick",
+        user_profile={"hostname": "test-workstation"},
+        changes={},
+    )
+
+    summary = json.loads(last_sweep_file.read_text(encoding="utf-8"))
+    assert summary["profile"] == "quick"
+    assert summary["hostname"] == "test-workstation"
+    assert not list(history_dir.glob("sweep_log_*.json"))
+    assert any(
+        "Warning: could not save sweep log:" in message
+        and "Permission denied" in message
+        for message in messages
+    )
+
+
+def test_recent_sweeps_includes_quick_run_when_checkout_history_is_unwritable(
+    tmp_path, monkeypatch
+):
+    import errno
+    import json
+
+    from erislite.sweep import viewer
+
+    checkout_history = tmp_path / "checkout_history"
+    user_history = tmp_path / "user_history"
+    last_sweep_file = tmp_path / "last_sweep.json"
+    checkout_history.mkdir(mode=0o700)
+    user_history.mkdir(mode=0o700)
+
+    older_summary = {
+        "timestamp": "2026-10-01T08:37:26",
+        "hostname": "test-workstation",
+        "profile": "full",
+    }
+    older_log = checkout_history / "sweep_log_20261001_083726.json"
+    older_log.write_text(json.dumps(older_summary), encoding="utf-8")
+
+    monkeypatch.setattr(threat_sweep, "LAST_SWEEP_FILE", last_sweep_file)
+    monkeypatch.setattr(threat_sweep, "SWEEP_LOG_DIR", checkout_history)
+    monkeypatch.setattr(viewer, "SWEEP_LOG_DIR", checkout_history)
+    monkeypatch.setattr(
+        threat_sweep, "USER_SWEEP_LOG_DIR", user_history, raising=False
+    )
+    monkeypatch.setattr(
+        viewer, "USER_SWEEP_LOG_DIR", user_history, raising=False
+    )
+
+    write_private_json = threat_sweep.write_private_json
+
+    def deny_checkout_history_write(path, data, **kwargs):
+        if path.parent == checkout_history:
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return write_private_json(path, data, **kwargs)
+
+    monkeypatch.setattr(
+        threat_sweep, "write_private_json", deny_checkout_history_write
+    )
+
+    threat_sweep._save_sweep(
+        results={},
+        sweep_profile="quick",
+        user_profile={"hostname": "test-workstation"},
+        changes={},
+    )
+
+    latest = json.loads(last_sweep_file.read_text(encoding="utf-8"))
+    profiles = [entry["profile"] for _, entry, _ in viewer.load_sweep_logs()]
+
+    assert latest["profile"] == "quick"
+    assert set(profiles) == {"quick", "full"}
+    assert len(profiles) == 2
+    assert len(list(user_history.glob("sweep_log_*.json"))) == 1

@@ -109,6 +109,7 @@ def _effective_home() -> Path:
 
 
 USER_DATA_DIR = _effective_home() / ".erislite"
+USER_SWEEP_LOG_DIR = USER_DATA_DIR / "threat_sweeps"
 LAST_SWEEP_FILE = USER_DATA_DIR / "last_sweep.json"
 
 
