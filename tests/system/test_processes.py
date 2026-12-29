@@ -1,8 +1,15 @@
 from types import SimpleNamespace
 
 import psutil
+import pytest
 
 from erislite.system import processes
+
+
+@pytest.fixture(autouse=True)
+def _user_process_flags(monkeypatch):
+    """Keep fake PIDs from reading real processes on the test host."""
+    monkeypatch.setattr(processes, "_read_process_flags", lambda pid: 0)
 
 
 class FakeProcess:
@@ -23,6 +30,7 @@ class FakeProcess:
             "cmdline": cmdline or [name],
             "ppid": ppid,
         }
+        self.pid = pid
         self._exe = exe
         self._cmdline = cmdline or [name]
 
@@ -152,15 +160,60 @@ def test_is_deleted_ignores_no_such_process():
     assert error is None
 
 
-def test_is_kernel_thread_ignores_no_such_process():
-    class VanishedProcess:
-        def cmdline(self):
-            raise psutil.NoSuchProcess(pid=123)
+def test_is_kernel_thread_ignores_vanished_process(monkeypatch):
+    def vanished(pid):
+        raise FileNotFoundError(pid)
 
-        def exe(self):
-            raise psutil.NoSuchProcess(pid=123)
+    monkeypatch.setattr(processes, "_read_process_flags", vanished)
 
-    is_kernel, error = processes._is_kernel_thread(VanishedProcess())
+    assert processes._is_kernel_thread(FakeProcess()) == (False, None)
 
-    assert is_kernel is False
+
+@pytest.mark.parametrize("name", ["kworker/0:0", "fake) R 1 1 1 0 -1 2097152 (x"])
+@pytest.mark.parametrize("flags", [0x00200040, 0x00400000])
+def test_process_flags_ignore_hostile_names(monkeypatch, tmp_path, name, flags):
+    monkeypatch.undo()
+    stat_file = tmp_path / "stat"
+    stat_file.write_text(f"123 ({name}) S 2 0 0 0 -1 {flags} 0 0", encoding="utf-8")
+    monkeypatch.setattr(
+        processes, "open", lambda path, *args, **kwargs: stat_file.open(), raising=False
+    )
+
+    is_kernel, error = processes._is_kernel_thread(FakeProcess(name=name))
+
+    assert is_kernel is bool(flags & processes.PF_KTHREAD)
     assert error is None
+
+
+class UnreadableProcess(FakeProcess):
+    """A root-owned process viewed by a normal user."""
+
+    def exe(self):
+        raise psutil.AccessDenied(pid=self.pid)
+
+
+def test_kernel_thread_is_not_a_finding_without_root(monkeypatch):
+    fake = UnreadableProcess(name="kworker/0:0", uid=0)
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [fake])
+    monkeypatch.setattr(processes, "_read_process_flags", lambda pid: processes.PF_KTHREAD)
+
+    assert processes.scan_processes() == ([], [])
+
+
+def test_unreadable_root_process_is_a_collection_gap(monkeypatch):
+    fake = UnreadableProcess(name="cupsd", uid=0)
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [fake])
+
+    flagged, errors = processes.scan_processes()
+
+    assert flagged == []
+    assert len(errors) == 1
+
+
+def test_fake_kernel_thread_without_path_is_flagged(monkeypatch):
+    fake = FakeProcess(name="kworker/9:9", uid=0, exe="")
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [fake])
+
+    flagged, _ = processes.scan_processes()
+
+    assert flagged[0]["tags"] == ["proc_no_exe"]

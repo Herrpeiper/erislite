@@ -32,6 +32,9 @@ SUSPICIOUS_SPAWN_PATHS = (
     "/home/",
 )
 
+# Set by the kernel on its own threads. User programs cannot set it.
+PF_KTHREAD = 0x00200000
+
 SUSPICIOUS_INTERPRETERS = {
     "python",
     "python3",
@@ -170,20 +173,24 @@ def _is_deleted(proc) -> Tuple[bool, Optional[str]]:
         return False, str(exc)
 
 
-def _is_kernel_thread(proc) -> Tuple[bool, Optional[str]]:
-    try:
-        return (
-            not proc.cmdline() and not proc.exe(),
-            None,
-        )
+def _read_process_flags(pid: int) -> int:
+    """Return the kernel flags for a process. Readable without root."""
+    with open(f"/proc/{pid}/stat", "r", encoding="utf-8", errors="replace") as file:
+        content = file.read()
 
-    except psutil.NoSuchProcess:
+    # The name can contain spaces and parentheses, so parse after the last one.
+    return int(content.rpartition(")")[2].split()[6])
+
+
+def _is_kernel_thread(proc) -> Tuple[bool, Optional[str]]:
+    """Ask the kernel instead of guessing from a name or a missing path."""
+    try:
+        return bool(_read_process_flags(proc.pid) & PF_KTHREAD), None
+
+    except (FileNotFoundError, ProcessLookupError):
         return False, None
 
-    except (
-        psutil.AccessDenied,
-        OSError,
-    ) as exc:
+    except (OSError, ValueError, IndexError) as exc:
         return False, str(exc)
 
 
@@ -295,7 +302,8 @@ def scan_processes():
             reasons.append(f"Process name starts with dot: {name}")
             tags.add("proc_hidden_name")
 
-        if uid == 0 and not exe and name not in WHITELISTED_ROOT_PROCS:
+        # A path we are not allowed to read is a collection gap, not a finding.
+        if uid == 0 and not exe and not deleted_error and name not in WHITELISTED_ROOT_PROCS:
             reasons.append("Root process with no resolvable executable path")
             tags.add("proc_no_exe")
 
