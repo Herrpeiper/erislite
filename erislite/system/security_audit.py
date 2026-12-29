@@ -9,6 +9,7 @@
 # ---------------------------------------------------------------------------
 
 from rich import box
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -33,7 +34,7 @@ def _format_result(result: dict, ok_text: str) -> str:
 
     if status == "warning":
         if details:
-            return f"[yellow]⚠️ {details[0]}[/]"
+            return f"[yellow]⚠️ {escape(str(details[0]))}[/]"
 
         return "[yellow]⚠️ Review required[/]"
 
@@ -41,7 +42,7 @@ def _format_result(result: dict, ok_text: str) -> str:
         return "[yellow]Unsupported on this platform[/]"
 
     if details:
-        return f"⚠️ Error: {details[0]}"
+        return f"⚠️ Error: {escape(str(details[0]))}"
 
     return "⚠️ Error: inspection incomplete"
 

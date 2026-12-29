@@ -16,6 +16,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
+from rich.text import Text
 
 from erislite.config.settings import SNAPSHOT_LOG_DIR
 from erislite.ui.utils import clear_screen, pause_return, show_header
@@ -77,7 +78,7 @@ def view_snapshot_logs():
 
         with open(selected_file, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
-            console.print(Panel.fit(content, title="Snapshot Contents", padding=(1, 4)))
+            console.print(Panel.fit(Text(content), title="Snapshot Contents", padding=(1, 4)))
 
     except OSError as e:
         console.print(f"[red]Error reading logs:[/] {e}")

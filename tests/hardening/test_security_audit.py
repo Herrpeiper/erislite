@@ -1,3 +1,5 @@
+from rich.text import Text
+
 from erislite.system import security_audit
 
 
@@ -146,3 +148,12 @@ def test_run_uses_hardened_checks(monkeypatch):
         ("world_writable", True),
         ("login", True),
     ]
+
+
+def test_format_result_shows_markup_in_findings_literally():
+    detail = "World-writable: /tmp/[/x]/[conceal]file"
+
+    for status in ("warning", "error"):
+        rendered = security_audit._format_result({"status": status, "details": [detail]}, "OK")
+
+        assert detail in Text.from_markup(rendered).plain
