@@ -25,7 +25,7 @@ from erislite.deception.odyssey.manager import active_canary_ports
 from erislite.results import make_result
 from erislite.security.command_runner import run_command
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 WHITELISTED_PROCS = {
     "sshd",
@@ -326,8 +326,8 @@ def run_listener_scan(
     for proto, addr, proc, flags, is_whitelisted in flagged:
         table.add_row(
             proto.upper(),
-            addr,
-            proc,
+            safe_markup(addr),
+            safe_markup(proc),
             _severity(flags, is_whitelisted),
             ", ".join(flags),
         )

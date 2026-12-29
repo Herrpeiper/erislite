@@ -20,7 +20,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 SUSPICIOUS_PATTERNS = [
     (re.compile(r"\bnc\b.*(?:-e|--exec|-c)\b", re.I), "Netcat execution"),
@@ -470,9 +470,9 @@ def run_backdoor_check(
 
         for finding in findings:
             table.add_row(
-                finding["location"],
-                finding["reason"],
-                finding["line"] or "-",
+                safe_markup(finding["location"]),
+                safe_markup(finding["reason"]),
+                safe_markup(finding["line"] or "-"),
             )
 
         console.print(table)
@@ -498,8 +498,8 @@ def run_backdoor_check(
 
         for error in errors:
             error_table.add_row(
-                error["location"],
-                error["reason"],
+                safe_markup(error["location"]),
+                safe_markup(error["reason"]),
             )
 
         console.print(error_table)

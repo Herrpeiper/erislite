@@ -22,7 +22,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 SUSPICIOUS_SPAWN_PATHS = (
     "/tmp/",
@@ -396,7 +396,7 @@ def run_process_scan(silent: bool = False) -> dict:
         )
 
         for error in scan_errors[:10]:
-            console.print(f"  [yellow]•[/] {error}")
+            console.print(f"  [yellow]•[/] {safe_markup(error)}")
 
         pause_return()
 
@@ -437,11 +437,11 @@ def run_process_scan(silent: bool = False) -> dict:
     for finding in flagged:
         table.add_row(
             str(finding["pid"]),
-            finding["name"],
-            finding["user"],
+            safe_markup(finding["name"]),
+            safe_markup(finding["user"]),
             _severity(finding["tags"]),
-            "\n".join(finding["reasons"]),
-            finding["cmdline"],
+            "\n".join(safe_markup(reason) for reason in finding["reasons"]),
+            safe_markup(finding["cmdline"]),
         )
 
     console.print(table)
@@ -450,7 +450,7 @@ def run_process_scan(silent: bool = False) -> dict:
     if scan_errors:
         console.print(
             Panel.fit(
-                "\n".join(f"[yellow]{error}[/]" for error in scan_errors[:10]),
+                "\n".join(f"[yellow]{safe_markup(error)}[/]" for error in scan_errors[:10]),
                 title="[bold yellow]COLLECTION WARNING[/]",
                 border_style="yellow",
                 box=box.ROUNDED,

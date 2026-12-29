@@ -20,7 +20,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 SKIP_PREFIXES = (
     "/proc",
@@ -294,7 +294,7 @@ def run_suid_scan(silent: bool = False):
             reason = "Known-safe baseline"
 
         table.add_row(
-            path,
+            safe_markup(path),
             ", ".join(flags),
             status,
             reason,

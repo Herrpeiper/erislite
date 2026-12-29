@@ -23,7 +23,7 @@ from erislite.results import make_result
 from erislite.security.command_resolver import CommandResolutionError
 from erislite.security.command_runner import run_command
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 FAILED_LOGIN_THRESHOLD = 3
 FAILED_LOGIN_PATTERN = re.compile(r"Failed password for.*? from .*? port \d+")
@@ -268,7 +268,7 @@ def run_login_audit(silent: bool = False) -> dict:
         table.add_column("Entry", style="white")
 
         for line in results["recent_logins"]:
-            table.add_row(line)
+            table.add_row(safe_markup(line))
 
         console.print(table)
         console.print()
@@ -288,7 +288,7 @@ def run_login_audit(silent: bool = False) -> dict:
         table.add_column("Attempt", style="white")
 
         for entry in results["failed_logins"][:10]:
-            table.add_row(entry)
+            table.add_row(safe_markup(entry))
 
         console.print(table)
         console.print()
@@ -304,7 +304,7 @@ def run_login_audit(silent: bool = False) -> dict:
         table.add_column("Session", style="white")
 
         for entry in results["uid0_shells"]:
-            table.add_row(entry)
+            table.add_row(safe_markup(entry))
 
         console.print(table)
         console.print()
@@ -312,7 +312,9 @@ def run_login_audit(silent: bool = False) -> dict:
     if results["collection_errors"]:
         console.print(
             Panel.fit(
-                "\n".join(f"[yellow]{error}[/]" for error in results["collection_errors"]),
+                "\n".join(
+                    f"[yellow]{safe_markup(error)}[/]" for error in results["collection_errors"]
+                ),
                 title="[bold yellow]COLLECTION WARNING[/]",
                 border_style="yellow",
                 box=box.ROUNDED,
@@ -323,7 +325,7 @@ def run_login_audit(silent: bool = False) -> dict:
     if results["flagged"]:
         console.print(
             Panel.fit(
-                "\n".join(f"[yellow]{issue}[/]" for issue in results["issues"])
+                "\n".join(f"[yellow]{safe_markup(issue)}[/]" for issue in results["issues"])
                 + "\n[dim]Review authentication activity and validate privileged sessions.[/]",
                 title="[bold yellow]REVIEW REQUIRED[/]",
                 border_style="yellow",

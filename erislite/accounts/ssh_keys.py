@@ -22,7 +22,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 KNOWN_KEY_TYPES = {
     "ssh-ed25519",
@@ -321,11 +321,11 @@ def run_ssh_key_check(silent: bool = False):
             status = "[yellow]REVIEW[/]" if is_finding else "[green]KNOWN[/]"
 
             table.add_row(
-                entry["user"],
-                entry["key_type"],
-                entry["fingerprint"],
+                safe_markup(entry["user"]),
+                safe_markup(entry["key_type"]),
+                safe_markup(entry["fingerprint"]),
                 status,
-                entry["comment"],
+                safe_markup(entry["comment"]),
             )
 
         console.print(table)
@@ -351,8 +351,8 @@ def run_ssh_key_check(silent: bool = False):
 
         for error in errors:
             error_table.add_row(
-                error["path"],
-                error["reason"],
+                safe_markup(error["path"]),
+                safe_markup(error["reason"]),
             )
 
         console.print(error_table)

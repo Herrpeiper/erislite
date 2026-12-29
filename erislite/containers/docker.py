@@ -22,7 +22,7 @@ from erislite.results import make_result
 from erislite.security.command_resolver import CommandResolutionError
 from erislite.security.command_runner import run_command
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 DOCKER_SOCKET = "/var/run/docker.sock"
 
@@ -177,7 +177,7 @@ def run_docker_scan(silent: bool = False):
 
         console.print(
             Panel.fit(
-                f"[yellow]Docker inspection is unavailable.[/]\n[dim]{collection_error}[/]",
+                f"[yellow]Docker inspection is unavailable.[/]\n[dim]{safe_markup(collection_error)}[/]",
                 title="[bold yellow]UNAVAILABLE[/]",
                 border_style="yellow",
                 box=box.ROUNDED,
@@ -291,10 +291,10 @@ def run_docker_scan(silent: bool = False):
             is_flagged = bool(container["flags"])
 
             table.add_row(
-                container["name"],
-                container["id"][:12],
+                safe_markup(container["name"]),
+                safe_markup(container["id"][:12]),
                 ("[yellow]REVIEW[/]" if is_flagged else "[green]OK[/]"),
-                (", ".join(container["flags"]) if container["flags"] else "-"),
+                safe_markup(", ".join(container["flags"]) if container["flags"] else "-"),
             )
 
         console.print(table)

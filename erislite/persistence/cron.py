@@ -25,7 +25,7 @@ from erislite.results import make_result
 from erislite.security.command_resolver import CommandResolutionError
 from erislite.security.command_runner import run_command
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 SUSPICIOUS_PATTERNS = {
     "reverse_shell": [
@@ -781,8 +781,8 @@ def run_cron_timer_scan(silent: bool = False):
         for entry in scheduled_findings:
             table.add_row(
                 entry["type"],
-                entry["path"],
-                entry["owner"],
+                safe_markup(entry["path"]),
+                safe_markup(entry["owner"]),
                 ", ".join(entry["tags"]),
             )
 
@@ -803,8 +803,8 @@ def run_cron_timer_scan(silent: bool = False):
 
         for entry in errors:
             error_table.add_row(
-                entry["path"],
-                entry["command"],
+                safe_markup(entry["path"]),
+                safe_markup(entry["command"]),
             )
 
         console.print(error_table)

@@ -20,7 +20,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 INTERACTIVE_SHELLS = {
     "/bin/bash",
@@ -252,9 +252,9 @@ def run_user_scan(silent: bool = False):
 
     for username, reason in flagged:
         table.add_row(
-            username,
+            safe_markup(username),
             _severity(reason),
-            reason,
+            safe_markup(reason),
         )
 
     console.print(table)

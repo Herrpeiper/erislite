@@ -24,7 +24,7 @@ from erislite.security.command_resolver import CommandResolutionError
 from erislite.security.command_runner import run_command
 from erislite.security.safe_io import private_text_writer
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 KERNEL_LOG_DIR = LOG_DIR / "kernel_check"
 
@@ -192,7 +192,7 @@ def run_kernel_module_check(
 
         console.print(
             Panel.fit(
-                f"[yellow]Kernel module inspection is unavailable.[/]\n[dim]{collection_error}[/]",
+                f"[yellow]Kernel module inspection is unavailable.[/]\n[dim]{safe_markup(collection_error)}[/]",
                 title="[bold yellow]UNAVAILABLE[/]",
                 border_style="yellow",
                 box=box.ROUNDED,
@@ -285,7 +285,9 @@ def run_kernel_module_check(
 
     except OSError as exc:
         if not silent:
-            console.print(f"[yellow]Warning: could not save kernel module log: {exc}[/]")
+            console.print(
+                f"[yellow]Warning: could not save kernel module log: {safe_markup(exc)}[/]"
+            )
 
     if silent:
         return make_result(
@@ -347,11 +349,11 @@ def run_kernel_module_check(
 
     for module in module_log:
         table.add_row(
-            module["name"],
-            module["size"],
-            module["used_by"],
+            safe_markup(module["name"]),
+            safe_markup(module["size"]),
+            safe_markup(module["used_by"]),
             _status_text(module["status"]),
-            module["path"],
+            safe_markup(module["path"] or ""),
         )
 
     console.print(table)

@@ -18,7 +18,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 SSH_CONFIG_PATH = "/etc/ssh/sshd_config"
 
@@ -249,7 +249,7 @@ def run_ssh_config_check(silent: bool = False):
 
         table.add_row(
             finding["setting"],
-            finding["value"],
+            safe_markup(finding["value"]),
             finding["expected"],
             status_text,
         )

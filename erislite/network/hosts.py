@@ -19,7 +19,7 @@ from rich.text import Text
 from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.results import make_result
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return
+from erislite.ui.utils import clear_screen, get_os, pause_return, safe_markup
 
 HOSTS_PATH = "/etc/hosts"
 
@@ -323,7 +323,7 @@ def run_hosts_check(silent: bool = False) -> dict:
 
         console.print(
             Panel.fit(
-                "\n".join(f"[yellow]{error}[/]" for error in errors),
+                "\n".join(f"[yellow]{safe_markup(error)}[/]" for error in errors),
                 title="[bold yellow]UNAVAILABLE[/]",
                 border_style="yellow",
                 box=box.ROUNDED,
@@ -399,8 +399,8 @@ def run_hosts_check(silent: bool = False) -> dict:
         for finding in flagged:
             table.add_row(
                 str(finding["lineno"]),
-                finding["ip"],
-                finding["hostname"],
+                safe_markup(finding["ip"]),
+                safe_markup(finding["hostname"]),
                 ", ".join(finding["tags"]),
             )
 
