@@ -8,7 +8,6 @@ def _run_menu(monkeypatch, choices, profile=None):
     answers = iter(choices)
 
     monkeypatch.setattr(cli, "clear_screen", lambda: events.append("clear"))
-    monkeypatch.setattr(cli, "get_analyst_id", lambda profile: None)
     monkeypatch.setattr(cli, "prompt_option", lambda: next(answers))
     monkeypatch.setattr(cli.help_menu, "show_help", lambda: events.append("help"))
     monkeypatch.setattr(cli.console, "print", lambda *args, **kwargs: events.extend(args))

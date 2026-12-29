@@ -20,8 +20,6 @@ from rich.text import Text
 
 from erislite.accounts import login_audit, ssh_config, ssh_keys, users
 from erislite.config.settings import (
-    APP_NAME,
-    APP_VERSION,
     LAST_SWEEP_FILE,
     SWEEP_LOG_DIR,
     SWEEP_PROFILES,
@@ -36,7 +34,7 @@ from erislite.results import make_result, validate_result
 from erislite.security.safe_io import write_private_json
 from erislite.system import integrity, kernel_modules, processes
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_analyst_id, pause_return, printable, safe_markup
+from erislite.ui.utils import clear_screen, pause_return, printable, profile_header, safe_markup
 from erislite.vulnerability import cve_checker
 
 SCORING_SCHEMA_VERSION = 1
@@ -1480,30 +1478,11 @@ def _save_sweep(results, sweep_profile, user_profile, changes):
 
 
 def _render_header(profile: dict, sweep_profile: str) -> None:
-    hostname = profile.get("hostname", "unknown-host")
-    role = profile.get("role", "unknown-role")
-    analyst_id = get_analyst_id(profile)
-
-    metadata_parts = [
-        f"[dim]Host:[/] [white]{safe_markup(hostname)}[/]",
-        f"[dim]Role:[/] [white]{safe_markup(role)}[/]",
-    ]
-
-    if analyst_id:
-        metadata_parts.append(f"[dim]Analyst:[/] [white]{safe_markup(analyst_id)}[/]")
-
-    metadata_parts.append(f"[dim]Profile:[/] [white]{sweep_profile.capitalize()}[/]")
-
-    metadata = Text.from_markup("   ".join(metadata_parts))
-
     console.print(
-        Panel(
-            metadata,
-            title="[bold cyan]THREAT SWEEP[/]",
-            subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
-            border_style="cyan",
-            box=box.SQUARE,
-            padding=(0, 1),
+        profile_header(
+            profile,
+            "THREAT SWEEP",
+            f"[dim]Profile:[/] [white]{safe_markup(sweep_profile.capitalize())}[/]",
         )
     )
     console.print()

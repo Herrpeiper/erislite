@@ -10,19 +10,16 @@
 
 from rich import box
 from rich.markup import escape
-from rich.panel import Panel
 from rich.table import Table
-from rich.text import Text
 
 from erislite.accounts.login_audit import run_login_audit
 from erislite.accounts.ssh_keys import run_ssh_key_check
-from erislite.config.settings import APP_NAME, APP_VERSION
 from erislite.network.firewall import run_firewall_check
 from erislite.persistence.world_writable import run_world_writable_check
 from erislite.response.security_log import write_audit_log
 from erislite.system.processes import run_process_scan
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_analyst_id, pause_return
+from erislite.ui.utils import clear_screen, pause_return, profile_header
 
 
 def _format_result(result: dict, ok_text: str) -> str:
@@ -50,28 +47,7 @@ def _format_result(result: dict, ok_text: str) -> str:
 def run(profile: dict) -> None:
     clear_screen()
 
-    hostname = profile.get("hostname", "unknown-host")
-    role = profile.get("role", "unknown-role")
-    analyst_id = get_analyst_id(profile)
-
-    metadata_parts = [
-        f"[dim]Host:[/] [white]{hostname}[/]",
-        f"[dim]Role:[/] [white]{role}[/]",
-    ]
-
-    if analyst_id:
-        metadata_parts.append(f"[dim]Analyst:[/] [white]{analyst_id}[/]")
-
-    header = Panel(
-        Text.from_markup("   ".join(metadata_parts)),
-        title="[bold cyan]POSTURE SNAPSHOT[/]",
-        subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
-        border_style="cyan",
-        box=box.SQUARE,
-        padding=(0, 1),
-    )
-
-    console.print(header)
+    console.print(profile_header(profile, "POSTURE SNAPSHOT"))
     console.print()
 
     firewall = run_firewall_check(silent=True)

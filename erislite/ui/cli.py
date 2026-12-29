@@ -10,13 +10,9 @@
 
 import os
 
-from rich import box
-from rich.markup import escape
-from rich.panel import Panel
 from rich.table import Table
-from rich.text import Text
 
-from erislite.config.settings import APP_NAME, APP_VERSION
+from erislite.config.settings import APP_NAME
 from erislite.sweep import log_viewer, snapshot
 from erislite.ui import shell_console
 from erislite.ui.console import console
@@ -27,7 +23,7 @@ from erislite.ui.menus import (
     security_menu,
     system_menu,
 )
-from erislite.ui.utils import clear_screen, get_analyst_id, prompt_option
+from erislite.ui.utils import clear_screen, profile_header, prompt_option
 
 
 def get_privilege_label() -> str:
@@ -63,36 +59,18 @@ def build_menu() -> Table:
 
 
 def launch_cli(profile: dict) -> None:
-    hostname = profile.get("hostname", "unknown-host")
-    role = profile.get("role", "unknown-role")
-    analyst_id = get_analyst_id(profile)
     error = ""
 
     while True:
         clear_screen()
 
-        metadata_parts = [
-            f"[dim]Host:[/] [white]{escape(str(hostname))}[/]",
-            f"[dim]Role:[/] [white]{escape(str(role))}[/]",
-        ]
-
-        if analyst_id:
-            metadata_parts.append(f"[dim]Analyst:[/] [white]{escape(str(analyst_id))}[/]")
-
-        metadata_parts.append(f"[dim]Session:[/] {get_privilege_label()}")
-
-        metadata = Text.from_markup("   ".join(metadata_parts))
-
-        header = Panel(
-            metadata,
-            title=f"[bold cyan]{APP_NAME.upper()} MAIN MENU[/]",
-            subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
-            border_style="cyan",
-            box=box.SQUARE,
-            padding=(0, 1),
+        console.print(
+            profile_header(
+                profile,
+                f"{APP_NAME.upper()} MAIN MENU",
+                f"[dim]Session:[/] {get_privilege_label()}",
+            )
         )
-
-        console.print(header)
         console.print()
         console.print(build_menu())
 

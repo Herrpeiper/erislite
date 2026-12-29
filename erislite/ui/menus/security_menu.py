@@ -14,7 +14,6 @@ from datetime import datetime
 from rich import box
 from rich.panel import Panel
 from rich.table import Table
-from rich.text import Text
 
 from erislite.accounts import login_audit, ssh_config, ssh_keys, users
 from erislite.config.settings import APP_NAME, APP_VERSION, LAST_SWEEP_FILE
@@ -28,8 +27,8 @@ from erislite.system import integrity, kernel_modules, processes, security_audit
 from erislite.ui.console import console
 from erislite.ui.utils import (
     clear_screen,
-    get_analyst_id,
     pause_return,
+    profile_header,
     prompt_option,
     safe_markup,
 )
@@ -103,30 +102,7 @@ def _format_risk(summary: dict) -> tuple[str, int]:
 
 
 def _render_header(profile: dict) -> None:
-    hostname = profile.get("hostname", "unknown-host")
-    role = profile.get("role", "unknown-role")
-    analyst_id = get_analyst_id(profile)
-
-    metadata_parts = [
-        f"[dim]Host:[/] [white]{hostname}[/]",
-        f"[dim]Role:[/] [white]{role}[/]",
-    ]
-
-    if analyst_id:
-        metadata_parts.append(f"[dim]Analyst:[/] [white]{analyst_id}[/]")
-
-    metadata = Text.from_markup("   ".join(metadata_parts))
-
-    console.print(
-        Panel(
-            metadata,
-            title="[bold cyan]SECURITY TOOLS[/]",
-            subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
-            border_style="cyan",
-            box=box.SQUARE,
-            padding=(0, 1),
-        )
-    )
+    console.print(profile_header(profile, "SECURITY TOOLS"))
     console.print()
 
 

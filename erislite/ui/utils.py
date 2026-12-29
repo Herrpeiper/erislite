@@ -99,6 +99,28 @@ def safe_markup(value: object) -> str:
     return escape(printable(value))
 
 
+def profile_header(profile: dict, title: str, *extra: str) -> Panel:
+    """Build the standard page header. Extra parts are trusted Rich markup."""
+    parts = [
+        f"[dim]Host:[/] [white]{safe_markup(profile.get('hostname', 'unknown-host'))}[/]",
+        f"[dim]Role:[/] [white]{safe_markup(profile.get('role', 'unknown-role'))}[/]",
+    ]
+
+    analyst_id = get_analyst_id(profile)
+
+    if analyst_id:
+        parts.append(f"[dim]Analyst:[/] [white]{safe_markup(analyst_id)}[/]")
+
+    return Panel(
+        Text.from_markup("   ".join([*parts, *extra])),
+        title=f"[bold cyan]{title}[/]",
+        subtitle=f"[dim cyan]{APP_NAME} v{APP_VERSION}[/]",
+        border_style="cyan",
+        box=box.SQUARE,
+        padding=(0, 1),
+    )
+
+
 def pause_return(centered: bool = False) -> None:
     """
     Pause before returning to the previous menu.
