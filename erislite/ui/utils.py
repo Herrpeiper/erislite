@@ -15,6 +15,7 @@ import subprocess
 from typing import Optional
 
 from rich import box
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.text import Text
@@ -86,6 +87,16 @@ def show_header(
     )
 
     console.print()
+
+
+def printable(value: object) -> str:
+    """Return text with control characters and invalid bytes shown as escapes."""
+    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in str(value))
+
+
+def safe_markup(value: object) -> str:
+    """Make untrusted host data safe to place inside Rich markup."""
+    return escape(printable(value))
 
 
 def pause_return(centered: bool = False) -> None:

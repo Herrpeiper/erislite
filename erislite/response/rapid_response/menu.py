@@ -46,7 +46,14 @@ from erislite.response.rapid_response.undo import _format_undo, select_and_undo
 from erislite.response.rapid_response.utils import log_path, now
 from erislite.security.safe_io import write_private_json
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, get_os, pause_return, prompt_option
+from erislite.ui.utils import (
+    clear_screen,
+    get_os,
+    pause_return,
+    printable,
+    prompt_option,
+    safe_markup,
+)
 
 
 def _header(title: str, subtitle: str = "") -> None:
@@ -79,7 +86,7 @@ def _show_processes(procs) -> None:
     table.add_column("Path", style="white")
 
     for proc in procs:
-        table.add_row(str(proc["pid"]), proc["name"], proc["exe"])
+        table.add_row(str(proc["pid"]), safe_markup(proc["name"]), safe_markup(proc["exe"]))
 
     console.print(table)
     console.print()
@@ -102,9 +109,9 @@ def _show_connections(conns) -> None:
 
     for conn in conns:
         table.add_row(
-            conn["laddr"],
-            conn["raddr"],
-            conn.get("proc", "unknown"),
+            safe_markup(conn["laddr"]),
+            safe_markup(conn["raddr"]),
+            safe_markup(conn.get("proc", "unknown")),
         )
 
     console.print(table)
@@ -152,12 +159,12 @@ def _show_actions(
         if numbered:
             table.add_row(
                 str(index),
-                action["label"],
+                safe_markup(action["label"]),
                 recovery,
             )
         else:
             table.add_row(
-                action["label"],
+                safe_markup(action["label"]),
                 recovery,
             )
 
@@ -513,7 +520,7 @@ def _run_rapid_response(
     if total == 0 and review_users:
         console.print(
             "[yellow]No containment actions proposed. System accounts with an "
-            f"interactive shell to review:[/] [white]{', '.join(review_users)}[/]\n"
+            f"interactive shell to review:[/] [white]{safe_markup(', '.join(review_users))}[/]\n"
         )
 
     if total == 0:
@@ -521,7 +528,7 @@ def _run_rapid_response(
             console.print("[yellow]Triage completed with collection errors.[/]")
 
             for error in collection_errors:
-                console.print(f"  [yellow]•[/] {error}")
+                console.print(f"  [yellow]•[/] {safe_markup(error)}")
 
             console.print()
             console.print(
@@ -540,25 +547,25 @@ def _run_rapid_response(
     _show_connections(conns)
 
     if users:
-        console.print(f"[red]UID 0 Accounts:[/] [white]{', '.join(users)}[/]\n")
+        console.print(f"[red]UID 0 Accounts:[/] [white]{safe_markup(', '.join(users))}[/]\n")
 
     if review_users:
         console.print(
             "[yellow]System accounts with an interactive shell (review only, "
-            f"not offered for locking):[/] [white]{', '.join(review_users)}[/]\n"
+            f"not offered for locking):[/] [white]{safe_markup(', '.join(review_users))}[/]\n"
         )
 
     if crons:
         console.print("[red]World-Writable Cron Files[/]")
         for finding in crons:
-            console.print(f"  [yellow]{finding['path']}[/]")
+            console.print(f"  [yellow]{safe_markup(finding['path'])}[/]")
         console.print()
 
     if collection_errors:
         console.print("[yellow]Collection Issues[/]")
 
         for error in collection_errors:
-            console.print(f"  [yellow]•[/] {error}")
+            console.print(f"  [yellow]•[/] {safe_markup(error)}")
 
         console.print("[dim]Triage results may be incomplete.[/]")
         console.print()
@@ -648,7 +655,8 @@ def _run_rapid_response(
         _write_response_log(path, action_log, success, failed, len(selected), mode)
     except OSError as exc:
         console.print(
-            f"[bold red]Rapid Response aborted: could not initialize audit log {path}: {exc}[/]"
+            "[bold red]Rapid Response aborted: could not initialize audit log "
+            f"{safe_markup(path)}: {safe_markup(exc)}[/]"
         )
         console.print("[yellow]No containment actions were executed.[/]")
         pause_return()
@@ -671,7 +679,7 @@ def _run_rapid_response(
         except OSError as exc:
             action_log.pop()
             audit_failed = True
-            console.print(f"[bold red]Could not record action intent: {exc}[/]")
+            console.print(f"[bold red]Could not record action intent: {safe_markup(exc)}[/]")
             console.print("[bold red]No further containment actions executed.[/]")
             break
 
@@ -717,7 +725,7 @@ def _run_rapid_response(
             )
         except OSError as exc:
             audit_failed = True
-            console.print(f"[bold red]Audit logging failed: {exc}[/]")
+            console.print(f"[bold red]Audit logging failed: {safe_markup(exc)}[/]")
             console.print("[bold red]Halting remaining containment actions.[/]")
             break
 
@@ -762,9 +770,11 @@ def _run_rapid_response(
             console.print("[bold yellow]Record these. Undo cannot replay them from the log:[/]")
 
             for entry in manual:
-                console.print(f"  [yellow]•[/] {entry['type']}: {_format_undo(entry['undo'])}")
+                console.print(
+                    f"  [yellow]•[/] {entry['type']}: {safe_markup(_format_undo(entry['undo']))}"
+                )
     else:
-        console.print(f"[dim]Log saved:[/] [white]{path}[/]")
+        console.print(f"[dim]Log saved:[/] [white]{safe_markup(path)}[/]")
 
     if any(
         action.get("undo") and action.get("status") in {"succeeded", "partial"}
@@ -780,9 +790,7 @@ def _run_rapid_response(
 def _reconciliation_text(value: str) -> Text:
     """Render untrusted recovery metadata as literal, printable text."""
 
-    safe = "".join(char if char.isprintable() else ascii(char)[1:-1] for char in value)
-
-    return Text(safe)
+    return Text(printable(value))
 
 
 def _show_reconciliation(

@@ -50,6 +50,7 @@ from erislite.security.safe_io import (
     write_private_json,
 )
 from erislite.ui.console import console
+from erislite.ui.utils import safe_markup
 
 PROTECTED_SHELLS = {
     "/usr/sbin/nologin",
@@ -60,6 +61,15 @@ PROTECTED_SHELLS = {
 
 _OPERATOR_IP_OVERRIDE: Set[str] = set()
 _OPERATOR_CONSOLE_CONFIRMED = False
+
+
+def _report(message: str) -> None:
+    """Show action status. A display failure must never change an action's outcome."""
+    try:
+        console.print(message)
+    except Exception:
+        # The outcome is already in the audit entry.
+        pass
 
 
 def set_operator_override(ips: Set[str], console_confirmed: bool) -> None:
@@ -301,14 +311,14 @@ def _kill_process(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if pid in _protected_pids():
         entry["result"] = f"Refused: PID {pid} is ErisLITE, an ancestor of it, or init"
-        console.print(f"[red]Refused to kill PID {pid}: protected process[/]")
+        _report(f"[red]Refused to kill PID {pid}: protected process[/]")
         return False
 
     same, reason = _same_process(data)
 
     if not same:
         entry["result"] = f"Skipped PID {pid}: {reason}"
-        console.print(f"[yellow]Skipped PID {pid}: {reason}[/]")
+        _report(f"[yellow]Skipped PID {pid}: {safe_markup(reason)}[/]")
         # A process that already exited is not a failure.
         return reason.startswith("process is gone")
 
@@ -316,22 +326,22 @@ def _kill_process(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if not safe:
         entry["result"] = f"Refused: PID {pid}: {reason}"
-        console.print(f"[red]Refused to kill PID {pid}: {reason}[/]")
+        _report(f"[red]Refused to kill PID {pid}: {safe_markup(reason)}[/]")
         return False
 
     try:
         os.kill(pid, 9)
     except ProcessLookupError:
         entry["result"] = f"PID {pid} already gone"
-        console.print(f"[yellow]PID {pid} already gone[/]")
+        _report(f"[yellow]PID {pid} already gone[/]")
         return True
     except OSError as exc:
         entry["result"] = f"Failed: {exc}"
-        console.print(f"[red]Failed to kill PID {pid}: {exc}[/]")
+        _report(f"[red]Failed to kill PID {pid}: {safe_markup(exc)}[/]")
         return False
 
     entry["result"] = f"Killed PID {pid}"
-    console.print(f"[green]Killed PID {pid} ({data.get('name', '?')})[/]")
+    _report(f"[green]Killed PID {pid} ({safe_markup(data.get('name', '?'))})[/]")
     return True
 
 
@@ -348,7 +358,7 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         detected = {canonical_ip(addr) or addr for addr in operator_source_ips()}
     except (OSError, psutil.Error, RuntimeError) as exc:
         entry["result"] = f"Refused: operator SSH source inspection failed: {exc}"
-        console.print(f"[red]{entry['result']}[/]")
+        _report(f"[red]{safe_markup(entry['result'])}[/]")
         return False
 
     # Add any IPs the operator typed in before triage (tmux, screen, console).
@@ -356,19 +366,19 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if not operator_ips and not _OPERATOR_CONSOLE_CONFIRMED:
         entry["result"] = "Refused: operator SSH source could not be established"
-        console.print("[red]Refused IP block: operator network identity is unknown.[/]")
+        _report("[red]Refused IP block: operator network identity is unknown.[/]")
         return False
 
     if ip in operator_ips:
         entry["result"] = f"Refused: {ip} is the source of the operator's SSH session"
-        console.print(f"[red]Refused to block {ip}: it is your own SSH session[/]")
+        _report(f"[red]Refused to block {safe_markup(ip)}: it is your own SSH session[/]")
         return False
 
     backend = detect_firewall_backend()
 
     if backend is None:
         entry["result"] = f"Failed: no supported active firewall detected for {ip}"
-        console.print(f"[red]No supported active firewall detected. Cannot block {ip}[/]")
+        _report(f"[red]No supported active firewall detected. Cannot block {safe_markup(ip)}[/]")
         return False
 
     commands = build_ip_block_commands(ip, backend)
@@ -377,9 +387,9 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         entry["result"] = (
             f"Failed: {backend} cannot safely block {ip} with the current configuration"
         )
-        console.print(
-            f"[red]{backend} is active, but Rapid Response cannot "
-            f"safely create a block rule for {ip}[/]"
+        _report(
+            f"[red]{safe_markup(backend)} is active, but Rapid Response cannot "
+            f"safely create a block rule for {safe_markup(ip)}[/]"
         )
         return False
 
@@ -390,7 +400,9 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
         if rc != 0:
             entry["result"] = f"Failed: {backend} setup failed: {err}"
-            console.print(f"[red]Failed to prepare {backend} block table: {err}[/]")
+            _report(
+                f"[red]Failed to prepare {safe_markup(backend)} block table: {safe_markup(err)}[/]"
+            )
             return False
 
     rc, _, err = run_cmd(commands["apply"])
@@ -400,18 +412,18 @@ def _block_ip(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if rc != 0:
         entry["result"] = f"Failed: {err}"
-        console.print(f"[red]Failed to block {ip}: {err}[/]")
+        _report(f"[red]Failed to block {safe_markup(ip)}: {safe_markup(err)}[/]")
         return False
 
     entry["undo"] = commands["undo"]
     entry["result"] = f"Blocked {ip} using {backend}"
-    console.print(f"[green]Blocked outbound to {ip} using {backend}[/]")
+    _report(f"[green]Blocked outbound to {safe_markup(ip)} using {safe_markup(backend)}[/]")
 
     note = commands.get("established_note")
 
     if note:
         entry["result"] += f". {note}"
-        console.print(f"[yellow]{note}[/]")
+        _report(f"[yellow]{safe_markup(note)}[/]")
 
     return True
 
@@ -600,7 +612,7 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if not valid:
         entry["result"] = f"Failed: {reason}"
-        console.print(f"[red]Cannot contain account {username}: {reason}[/]")
+        _report(f"[red]Cannot contain account {safe_markup(username)}: {safe_markup(reason)}[/]")
         return False
 
     state, reason = _password_lock_state(username)
@@ -612,19 +624,19 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
             reason = "account has no usable password to lock"
 
         entry["result"] = f"Refused: {reason}"
-        console.print(f"[yellow]Refused to lock {username}: {reason}[/]")
+        _report(f"[yellow]Refused to lock {safe_markup(username)}: {safe_markup(reason)}[/]")
         return False
 
     if not have("usermod"):
         entry["result"] = "Failed: usermod not available"
-        console.print("[red]usermod not available.[/]")
+        _report("[red]usermod not available.[/]")
         return False
 
     rc, _, err = run_cmd(["usermod", "-L", username])
 
     if rc != 0:
         entry["result"] = f"Failed to lock {username}: {err}"
-        console.print(f"[red]Failed to lock {username}: {err}[/]")
+        _report(f"[red]Failed to lock {safe_markup(username)}: {safe_markup(err)}[/]")
         return False
 
     # This account was initially unlocked, and our lock succeeded.
@@ -634,8 +646,9 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if terminated:
         entry["result"] = f"Password authentication locked for {username}; {detail}"
-        console.print(
-            f"[green]Locked password authentication and terminated active sessions: {username}[/]"
+        _report(
+            "[green]Locked password authentication and terminated active sessions: "
+            f"{safe_markup(username)}[/]"
         )
         return True
 
@@ -645,11 +658,11 @@ def _lock_user(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         f"Password authentication locked for {username}; sessions not terminated: {detail}"
     )
 
-    console.print(
-        f"[yellow]Locked password authentication for {username}, "
-        f"but active sessions were not terminated: {detail}[/]"
+    _report(
+        f"[yellow]Locked password authentication for {safe_markup(username)}, "
+        f"but active sessions were not terminated: {safe_markup(detail)}[/]"
     )
-    console.print("[yellow]Review SSH keys and other authentication methods for this account.[/]")
+    _report("[yellow]Review SSH keys and other authentication methods for this account.[/]")
 
     return True
 
@@ -779,7 +792,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
 
     if not _is_cron_path(path):
         entry["result"] = f"Refused: {path} is not inside a cron directory"
-        console.print(f"[red]Refused to remove {path}: not a cron directory entry[/]")
+        _report(f"[red]Refused to remove {safe_markup(path)}: not a cron directory entry[/]")
         return False
 
     parent_fd = None
@@ -938,9 +951,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
             except OSError as manifest_exc:
                 entry["result"] += f" Manifest update also failed: {manifest_exc}."
 
-            console.print(
-                "[red]Cron removal durability uncertain. Manual reconciliation required.[/]"
-            )
+            _report("[red]Cron removal durability uncertain. Manual reconciliation required.[/]")
             return False
 
         # Record confirmed containment in the recovery manifest.
@@ -960,7 +971,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
                 "Manual reconciliation required."
             )
 
-            console.print(
+            _report(
                 "[red]Cron containment recorded incompletely. Manual reconciliation required.[/]"
             )
             return False
@@ -979,7 +990,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
                     " Manual reconciliation required."
                 )
 
-        console.print(f"[red]Failed to remove {path}: {exc}[/]")
+        _report(f"[red]Failed to remove {safe_markup(path)}: {safe_markup(exc)}[/]")
         return False
 
     finally:
@@ -993,7 +1004,7 @@ def _remove_cron(data: Dict[str, Any], entry: Dict[str, Any]) -> bool:
         f"Removed {path} (quarantined copy: {quarantine}; recovery manifest: {manifest})"
     )
 
-    console.print(f"[green]Removed {path} (quarantined copy: {quarantine})[/]")
+    _report(f"[green]Removed {safe_markup(path)} (quarantined copy: {safe_markup(quarantine)})[/]")
 
     return True
 
@@ -1036,7 +1047,7 @@ def execute_action(
         entry["status"] = "failed"
         entry["result"] = "Refused: action is not permitted by the selected response policy"
 
-        console.print("[bold red]Containment refused by response policy.[/]")
+        _report("[bold red]Containment refused by response policy.[/]")
 
         log.append(entry)
         return False
@@ -1053,7 +1064,7 @@ def execute_action(
         entry["status"] = "uncertain"
         entry["result"] = f"Execution outcome uncertain: {type(exc).__name__}: {exc}"
 
-        console.print(
+        _report(
             "[red]Action execution raised an exception. "
             "Verify system state before attempting recovery.[/]"
         )
