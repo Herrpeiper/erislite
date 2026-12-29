@@ -10,6 +10,7 @@
 # ---------------------------------------------------------------------------
 
 import platform
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -154,5 +155,8 @@ def show_splash(profile: dict) -> None:
     console.print(header)
     console.print()
     console.print(Padding(system_profile, (0, 0, 0, 3)))
-    console.print()
-    console.input("   [dim]Press Enter to continue[/]")
+
+    # Piped input belongs to the menu, so only wait when a person is typing.
+    if sys.stdin.isatty():
+        console.print()
+        console.input("   [dim]Press Enter to continue[/]")

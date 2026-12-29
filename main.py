@@ -135,3 +135,8 @@ if __name__ == "__main__":
         if DEV_MODE:
             raise
         console.print("\n[bold red]Interrupted by user. Exiting...[/]")
+    except EOFError:
+        if DEV_MODE:
+            raise
+        console.print("\n[bold red]Input closed. Exiting...[/]")
+        sys.exit(1)

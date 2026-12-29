@@ -1,3 +1,8 @@
+import io
+
+import pytest
+from rich.console import Console
+
 from erislite.ui import splash
 
 
@@ -104,3 +109,22 @@ def test_firewall_display_does_not_treat_disabled_ufw_as_no_firewall(monkeypatch
     monkeypatch.setattr(splash, "UFW_CONFIG", config)
 
     assert splash.get_firewall_display() == "Unknown (permission denied)"
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_splash_only_waits_for_enter_in_a_terminal(monkeypatch, interactive):
+    """Piped input must reach the menu instead of being used up by the splash."""
+    stdin = io.StringIO("\n9\n" if interactive else "9\n")
+    stdin.isatty = lambda: interactive
+    output = io.StringIO()
+
+    monkeypatch.setattr(splash.sys, "stdin", stdin)
+    monkeypatch.setattr(splash, "console", Console(file=output, width=100))
+    monkeypatch.setattr(splash, "clear_screen", lambda: None)
+    monkeypatch.setattr(splash, "get_firewall_display", lambda: "UFW")
+
+    splash.show_splash({"hostname": "test-host"})
+
+    assert "test-host" in output.getvalue()
+    assert ("Press Enter to continue" in output.getvalue()) is interactive
+    assert stdin.read() == "9\n"
