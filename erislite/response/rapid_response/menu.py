@@ -946,7 +946,7 @@ def run_rapid_response_menu() -> None:
         menu.add_row(
             "[dim][2][/]",
             "[dim]Standard Live Run[/]",
-            "[dim]Unavailable during Internal Beta 1[/]",
+            "[dim]Unavailable during the internal beta[/]",
         )
         menu.add_row(
             "[yellow][3][/]",
@@ -981,7 +981,7 @@ def run_rapid_response_menu() -> None:
         elif choice == "2":
             console.print(
                 "[yellow]Standard Live Mode is disabled during "
-                "Internal Beta 1. Use Competition Safe Live Run (6).[/]"
+                "the internal beta. Use Competition Safe Live Run (6).[/]"
             )
             pause_return()
         elif choice == "3":

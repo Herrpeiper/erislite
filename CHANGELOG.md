@@ -64,7 +64,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and
 ### Upgrade notes
 
 - The Shell Console history bug affects every release from 1.3.0 through 1.7.0-beta.1. Do not open Shell Console on those versions if you need the host's `.bash_history`.
-- The display fixes above are not in 1.7.0-beta.1.
+- 1.7.0-beta.2 is the first version with the Shell Console, display and process scan fixes above. They are not in 1.7.0-beta.1.
 - Process Anomaly Scan reports fewer findings without root. A shorter list after upgrading does not mean the host changed.
 - Response logs from 1.6 and earlier remain in `data/logs/rapid_response` and are not offered for automatic undo. Review them and reverse those actions manually.
 - Cron files quarantined by 1.6 or earlier have no recovery digest and cannot be restored by Undo. Restore them by hand from `data/quarantine/rapid_response`.

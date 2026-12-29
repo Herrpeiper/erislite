@@ -7,7 +7,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Status](https://img.shields.io/badge/status-internal%20beta-orange)
-![Version](https://img.shields.io/badge/version-1.7.0--beta.1-blue)
+![Version](https://img.shields.io/badge/version-1.7.0--beta.2-blue)
 
 *A modular Linux security monitoring and triage toolkit for analysts, students, and system administrators.*
 
@@ -139,35 +139,41 @@ pip install -r requirements.txt
 
 ## Installation
 
-> **Internal Beta 1:** Testing is restricted to disposable Linux
+> **Internal Beta 2:** Testing is restricted to disposable Linux
 > virtual machines. Take a snapshot before live containment.
 > Run Competition Safe Dry Run (5) before Competition Safe
 > Live Run (6). Standard Live Run (2) is unavailable in the
 > beta menu. Do not perform live containment in Codespaces.
 > The installation commands below require the published beta tag.
 
-> **Known issues in `v1.7.0-beta.1`:** These are fixed on the `dev/v1.7`
-> branch but not in the beta tag.
+> **Upgrade from older versions:** Shell Console in v1.3.0 through
+> `v1.7.0-beta.1` can cut `.bash_history` down to 500 lines. Do not open it
+> on those versions. `v1.7.0-beta.2` fixes this.
+
+> **Known issues in `v1.7.0-beta.2`:**
 >
-> - Opening **Shell Console** can cut `.bash_history` down to 500 lines. Do
->   not open it on a host where you need that history.
-> - Host data that contains square brackets, such as process names or failed
->   SSH usernames, can crash a screen or hide text. If a screen crashes,
->   review the raw logs by hand.
+> - Without root, Threat Sweep can add risk points for processes it could
+>   not inspect, even when it found nothing. Run it as root for a reliable
+>   score.
+> - Some Network Tools and CVE Tools screens can still hide text in square
+>   brackets or crash on it.
 
 Install ErisLITE in a location controlled by root when you plan to run it with elevated privileges.
 
 ```
-sudo git clone --branch v1.7.0-beta.1 --single-branch https://github.com/herrpeiper/ErisLITE.git /opt/erislite-beta1
-sudo python3 -m venv /opt/erislite-beta1/.venv
-sudo /opt/erislite-beta1/.venv/bin/pip install -r /opt/erislite-beta1/requirements.txt
+sudo git clone --branch v1.7.0-beta.2 --single-branch https://github.com/herrpeiper/ErisLITE.git /opt/erislite-beta2
+sudo python3 -m venv /opt/erislite-beta2/.venv
+sudo /opt/erislite-beta2/.venv/bin/pip install -r /opt/erislite-beta2/requirements.txt
 ```
+
+This installs beta 2 in its own folder. Integrity baselines, profiles and sweep logs from beta 1 stay in `/opt/erislite-beta1`, so copy anything you need before you delete that folder.
+
 ---
 
 ## Usage
 
 ```
-sudo /opt/erislite-beta1/.venv/bin/python /opt/erislite-beta1/main.py
+sudo /opt/erislite-beta2/.venv/bin/python /opt/erislite-beta2/main.py
 ```
 
 Typical workflow:
