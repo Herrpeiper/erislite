@@ -11,6 +11,7 @@
 
 import platform
 from datetime import datetime
+from pathlib import Path
 
 from rich import box
 from rich.console import Group
@@ -34,6 +35,28 @@ LOGO = [
 ]
 
 
+UFW_CONFIG = Path("/etc/ufw/ufw.conf")
+
+
+def ufw_enabled_in_config() -> bool:
+    """Return True if UFW is set to start at boot. Does not verify live rules."""
+    try:
+        lines = UFW_CONFIG.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+    enabled = False
+
+    for line in lines:
+        key, separator, value = line.partition("=")
+
+        if separator and key.strip() == "ENABLED":
+            value = value.split("#", 1)[0].strip().strip("\"'")
+            enabled = value.lower() == "yes"
+
+    return enabled
+
+
 def get_firewall_display() -> str:
     result = run_firewall_check(silent=True)
 
@@ -53,6 +76,9 @@ def get_firewall_display() -> str:
         return labels.get(detail, "Active")
 
     if "firewall_permission_denied" in result.get("tags", []):
+        if ufw_enabled_in_config():
+            return "UFW enabled in config (not verified)"
+
         return "Unknown (permission denied)"
 
     if status == "error":
