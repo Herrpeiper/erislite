@@ -18,7 +18,6 @@ import stat
 from pathlib import Path
 
 from rich import box
-from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -36,7 +35,7 @@ from erislite.security.safe_io import (
     read_trusted_regular_bytes,
 )
 from erislite.ui.console import console
-from erislite.ui.utils import clear_screen, pause_return
+from erislite.ui.utils import clear_screen, pause_return, safe_markup
 
 MAX_RESPONSE_LOG_BYTES = 4 * 1024 * 1024
 
@@ -50,7 +49,7 @@ def _legacy_log_notice() -> None:
     if legacy and LEGACY_LOG_DIR != LOG_DIR:
         console.print(
             f"[yellow]{len(legacy)} log(s) from ErisLITE 1.6 or earlier are in "
-            f"{LEGACY_LOG_DIR}. They are not offered for automatic undo. "
+            f"{safe_markup(LEGACY_LOG_DIR)}. They are not offered for automatic undo. "
             "Review them and reverse those actions manually.[/]\n"
         )
 
@@ -392,7 +391,7 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
     """Process one response log while holding its exclusive recovery lock."""
     trusted, reason = _log_is_trusted(log_file)
     if not trusted:
-        console.print(f"[red]Refusing to use response log:[/] {reason}")
+        console.print(f"[red]Refusing to use response log:[/] {safe_markup(reason)}")
         return
 
     try:
@@ -413,7 +412,7 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
             entries,
         )
     except (OSError, ValueError, TypeError) as exc:
-        console.print(f"[red]Could not safely read recovery records:[/] {exc}")
+        console.print(f"[red]Could not safely read recovery records:[/] {safe_markup(exc)}")
         return
 
     undoable = [
@@ -442,7 +441,8 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
     console.print(f"[bold cyan]Undoable Actions ({len(undoable)})[/]\n")
     for display_index, (_, entry) in enumerate(undoable, start=1):
         console.print(
-            f"[cyan][{display_index}][/] {entry.get('type', '?')} — {_format_undo(entry['undo'])}"
+            f"[cyan][{display_index}][/] {safe_markup(entry.get('type', '?'))} — "
+            f"{safe_markup(_format_undo(entry['undo']))}"
         )
 
     console.print()
@@ -455,7 +455,7 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
             # Commit the intent before any state-changing command is attempted.
             state = undo_journal.record_undo_state(log_file, state, index, entry, "started")
         except (OSError, ValueError, TypeError) as exc:
-            console.print(f"[bold red]Undo intent could not be persisted:[/] {exc}")
+            console.print(f"[bold red]Undo intent could not be persisted:[/] {safe_markup(exc)}")
             console.print("[yellow]No further undo commands will run.[/]")
             break
 
@@ -463,7 +463,7 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
             success, detail = _execute_undo(entry)
         except Exception as exc:
             # The persisted 'started' state blocks replay after unexpected errors.
-            console.print(f"[bold red]Undo outcome requires review:[/] {exc}")
+            console.print(f"[bold red]Undo outcome requires review:[/] {safe_markup(exc)}")
             console.print("[yellow]Inspect system state before continuing.[/]")
             break
 
@@ -477,14 +477,16 @@ def _run_undo_locked(log_file: Path, *, new_lock: bool) -> None:
             )
         except (OSError, ValueError, TypeError) as exc:
             # The previously committed intent remains sufficient to block replay.
-            console.print(f"[bold red]Undo result could not be persisted:[/] {exc}")
+            console.print(f"[bold red]Undo result could not be persisted:[/] {safe_markup(exc)}")
             console.print("[yellow]Inspect the journal and system state before continuing.[/]")
             break
 
         if success:
-            console.print(f"[green]Undone:[/] {_format_undo(entry['undo'])}")
+            console.print(f"[green]Undone:[/] {safe_markup(_format_undo(entry['undo']))}")
         else:
-            console.print(f"[red]Failed:[/] {_format_undo(entry['undo'])} — {detail}")
+            console.print(
+                f"[red]Failed:[/] {safe_markup(_format_undo(entry['undo']))} — {safe_markup(detail)}"
+            )
             console.print("[bold red]Remaining undo operations halted.[/]")
             console.print("[yellow]Inspect system state before continuing.[/]")
             break
@@ -494,7 +496,7 @@ def run_undo(log_file: Path) -> None:
     clear_screen()
     log_file = Path(log_file)
     if not log_file.exists():
-        console.print(f"[red]Log file not found: {log_file}[/]")
+        console.print(f"[red]Log file not found: {safe_markup(log_file)}[/]")
         pause_return()
         return
 
@@ -502,7 +504,7 @@ def run_undo(log_file: Path) -> None:
         with undo_journal.exclusive_undo_lock(log_file) as new_lock:
             _run_undo_locked(log_file, new_lock=new_lock)
     except (OSError, ValueError) as exc:
-        console.print(f"[red]Refusing unsafe recovery session:[/] {exc}")
+        console.print(f"[red]Refusing unsafe recovery session:[/] {safe_markup(exc)}")
 
     pause_return()
 
@@ -555,12 +557,12 @@ def select_and_undo() -> None:
                 value = document.get("timestamp")
 
                 if isinstance(value, str):
-                    timestamp = escape(value[:80])
+                    timestamp = safe_markup(value[:80])
 
         except (OSError, ValueError, UnicodeError, TypeError):
             pass
 
-        table.add_row(str(index), log.name, timestamp)
+        table.add_row(str(index), safe_markup(log.name), timestamp)
 
     console.print(table)
 
